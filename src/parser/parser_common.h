@@ -36,7 +36,7 @@ struct parser {
     struct var_scope *current_vars;
     size_t ntokens;
     size_t token_cap;
-    size_t next_tok_i;
+    size_t head;
     Token *tokens [[clang::counted_by(ntokens)]];
     bool panicking;
 };

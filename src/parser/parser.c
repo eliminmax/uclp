@@ -151,7 +151,7 @@ static uintmax_t number_at(USE Parser p, int offset, int fallback) {
     REQUIRE(
         fallback == 8 || fallback == 16 || fallback == 32 || fallback == 64
     );
-    Token t = p->tokens[p->next_tok_i - 1 - offset];
+    Token t = p->tokens[p->head - 1 - offset];
     // the one invariant that can't be statically asserted
     REQUIRE(t.type >= TOKEN_INT_BIN && t.type <= TOKEN_INT_HEX_64);
     char digits[66] = "";
@@ -225,7 +225,7 @@ static inline void init_type_map(USE Parser p) {
 }
 
 static void load_token(USE Parser p) {
-    if (p->next_tok_i == p->ntokens) {
+    if (p->head == p->ntokens) {
         if (p->ntokens == p->token_cap) {
             p->token_cap = new_capacity(p->token_cap);
             p->tokens =
@@ -255,7 +255,7 @@ Parser parser(String source) {
         .idents = idents,
         .types = types,
         .scanner = scanner,
-        .next_tok_i = 0,
+        .head = 0,
         .ntokens = 1,
         .token_cap = 8,
         .current_vars = current_vars,
@@ -270,22 +270,22 @@ Parser parser(String source) {
 
 static Token peek(USE Parser p) {
     load_token(p);
-    return p->tokens[p->next_tok_i];
+    return p->tokens[p->head];
 }
 
 static Token advance(USE Parser p) {
     load_token(p);
-    return p->tokens[p->next_tok_i++];
+    return p->tokens[p->head++];
 }
 
 static Token current(USE Parser p) {
-    REQUIRE(p->next_tok_i > 0);
-    return p->tokens[p->next_tok_i - 1];
+    REQUIRE(p->head > 0);
+    return p->tokens[p->head - 1];
 }
 
 static bool advance_on(USE Parser p, TokenType type) {
     if (peek(p).type == type) {
-        p->next_tok_i++;
+        p->head++;
         return true;
     }
     return false;
@@ -298,7 +298,7 @@ struct [[deprecated]] consume_result {
 [[nodiscard, gnu::format_matches(__printf__, 3, "")]]
 static bool consume(USE Parser p, enum token_type ty, const char *msg) {
     if (advance_on(p, ty)) [[clang::likely]] { return true; }
-    error_at_token(p, p->next_tok_i, msg);
+    error_at_token(p, p->head, msg);
     return false;
 }
 
@@ -328,7 +328,7 @@ static UCLType *read_type(USE Parser p) {
             break;
         }
         default:
-            error_at_token(p, p->next_tok_i - 1, "Expected type");
+            error_at_token(p, p->head - 1, "Expected type");
             return NULL;
     }
 
@@ -367,14 +367,14 @@ static UCLType *read_type(USE Parser p) {
                     if ((tok.type - TOKEN_INT_BIN) % 5) {
                         error_at_token(
                             p,
-                            p->next_tok_i - 1,
+                            p->head - 1,
                             "Array size can't have a size suffix"
                         );
                     }
                 } else {
                     error_at_token(
                         p,
-                        p->next_tok_i - 1,
+                        p->head - 1,
                         "Array size must be numeric literal"
                     );
                 }
@@ -391,7 +391,7 @@ static UCLType *read_type(USE Parser p) {
                 new_alloc = false;
             }
             error_at_token(
-                p, p->next_tok_i - 1, "Expect ']' after array size."
+                p, p->head - 1, "Expect ']' after array size."
             );
             return NULL;
         }
@@ -450,9 +450,9 @@ typedef struct {
 static UCLExpression *_Nullable subexpr(USE Parser, enum expr_prec);
 
 static UCLExpression *_Nullable array(USE Parser p) {
-    size_t start = p->next_tok_i - 1;
+    size_t start = p->head - 1;
     if (advance(p).type == TOKEN_R_SQUARE) {
-        error_at_token(p, p->next_tok_i - 1, "Empty arrays are not supported");
+        error_at_token(p, p->head - 1, "Empty arrays are not supported");
         return NULL;
     }
 
@@ -485,7 +485,7 @@ static UCLExpression *_Nullable array(USE Parser p) {
     expr->array = PTR;
     expr->type = NULL;
     expr->span.start = start;
-    expr->span.end = p->next_tok_i;
+    expr->span.end = p->head;
     return expr;
 #undef PTR
 #undef ARR
@@ -526,8 +526,8 @@ static ucl_i8 parse_char(const char *_Nonnull *const _Nonnull chr) {
 static UCLExpression *_Nonnull literal(USE Parser p) {
     UCLExpression *expr = alloc_expr(p);
     expr->tag = XPR_LITERAL;
-    expr->span.start = p->next_tok_i - 1;
-    expr->span.end = p->next_tok_i;
+    expr->span.start = p->head - 1;
+    expr->span.end = p->head;
     TokenType ty;
     switch (ty = current(p).type) {
         case TOKEN_CHAR: {
@@ -578,7 +578,7 @@ static UCLExpression *_Nonnull literal(USE Parser p) {
 }
 
 static UCLExpression *_Nullable grouping(USE Parser p) {
-    size_t start = p->next_tok_i - 1;
+    size_t start = p->head - 1;
     advance(p);
     UCLExpression *grouped = expression(p);
     if (!grouped) return NULL;
@@ -591,7 +591,7 @@ static UCLExpression *_Nullable grouping(USE Parser p) {
     expr->tag = XPR_GROUP;
     expr->grouped = grouped;
     expr->span.start = start;
-    expr->span.end = p->next_tok_i;
+    expr->span.end = p->head;
     return expr;
 }
 
@@ -607,19 +607,19 @@ static UCLExpression *_Nullable ident(USE Parser p) {
             &buf, expr->var_name->len, (const uchar *)expr->var_name->text
         );
         append_chars(&buf, 1, u8"");
-        error_at_token(p, p->next_tok_i - 1, "Unknown variable '%s'", buf.mem);
+        error_at_token(p, p->head - 1, "Unknown variable '%s'", buf.mem);
         free(buf.mem);
         return NULL;
     }
 
-    expr->span.start = p->next_tok_i - 1;
-    expr->span.end = p->next_tok_i;
+    expr->span.start = p->head - 1;
+    expr->span.end = p->head;
     return expr;
 }
 
 static UCLExpression *_Nullable unary(USE Parser p) {
-    REQUIRE(p->next_tok_i > 0);
-    size_t start = p->next_tok_i - 1;
+    REQUIRE(p->head > 0);
+    size_t start = p->head - 1;
     UCLExpression *expr = alloc_expr(p);
     expr->tag = XPR_UNARY;
     expr->unary.op = current(p).type;
@@ -628,12 +628,12 @@ static UCLExpression *_Nullable unary(USE Parser p) {
         return NULL;
     }
     expr->span.start = start;
-    expr->span.end = p->next_tok_i;
+    expr->span.end = p->head;
     return expr;
 }
 
 static UCLExpression *_Nullable typecast(USE Parser p) {
-    size_t start = p->next_tok_i - 1;
+    size_t start = p->head - 1;
     UCLType *type = read_type(p);
     if (type == NULL) return NULL;
     if (!consume(p, TOKEN_R_CURLY, "Expect '}' after cast type")) {
@@ -649,7 +649,7 @@ static UCLExpression *_Nullable typecast(USE Parser p) {
         return NULL;
     }
     expr->span.start = start;
-    expr->span.end = p->next_tok_i;
+    expr->span.end = p->head;
     return expr;
 }
 
@@ -665,7 +665,7 @@ static UCLExpression *_Nullable index_(
     if (!consume(p, TOKEN_R_SQUARE, "expect ']' after array index.")) {
         return NULL;
     }
-    new_expr->span.end = p->next_tok_i;
+    new_expr->span.end = p->head;
     e = new_expr;
 
     return e;
@@ -682,7 +682,7 @@ static UCLExpression *_Nullable call(USE Parser p, UCLExpression *_Nonnull e) {
         do {
             if (nargs == UINT8_MAX)
                 error_at_token(
-                    p, p->next_tok_i - 1, "Too many arguments - maximum is 255."
+                    p, p->head - 1, "Too many arguments - maximum is 255."
                 );
             if (!(ARGS_BUF[nargs++] = expression(p))) return NULL;
         } while (advance_on(p, TOKEN_COMMA));
@@ -700,7 +700,7 @@ static UCLExpression *_Nullable call(USE Parser p, UCLExpression *_Nonnull e) {
     }
 
     new_expr->span.start = e->span.start;
-    new_expr->span.end = p->next_tok_i;
+    new_expr->span.end = p->head;
     e = new_expr;
 
     return e;
@@ -844,7 +844,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
     if (!(pref = XPR_RULES[current(p).type].prefix)) {
         error_at_token(
             p,
-            p->next_tok_i - 1,
+            p->head - 1,
             "Expect expression (t: %d).",
             (int)current(p).type
         );
@@ -854,7 +854,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
     UCLExpression *a = pref(p);
     if (!(a)) return NULL;
     if (!typeck_expr(typeck_ctx(p), a)) {
-        error_at_token(p, p->next_tok_i, "Type error");
+        error_at_token(p, p->head, "Type error");
         return NULL;
     }
 
@@ -893,7 +893,7 @@ bool declare_variable(
         append_chars(&type, 1, u8"");
         error_at_token(
             p,
-            p->next_tok_i - 1,
+            p->head - 1,
             "Redeclaration of %s (previously declared as %s on line %zd)",
             name.mem,
             type.mem,
@@ -909,7 +909,7 @@ bool declare_variable(
 }
 
 static Statement var_decl(USE Parser p, Placement plcmnt) {
-    size_t start = p->next_tok_i - 1;
+    size_t start = p->head - 1;
     Statement stmt = {.tag = STMT_VAR_DEC};
     stmt.span.start = start;
     if (!consume(p, TOKEN_IDENT, "Expect variable name")) {
@@ -948,7 +948,7 @@ static Statement var_decl(USE Parser p, Placement plcmnt) {
                 append_chars(&buf, 1, u8"");
                 error_at_token(
                     p,
-                    p->next_tok_i - 1,
+                    p->head - 1,
                     "Type mismatch: declared a %s",
                     buf.mem
                 );
@@ -971,12 +971,12 @@ static Statement var_decl(USE Parser p, Placement plcmnt) {
         }
     } else {
         int offset;
-        if (ckd_sub(&offset, p->next_tok_i, start)) [[clang::unlikely]] {
+        if (ckd_sub(&offset, p->head, start)) [[clang::unlikely]] {
             offset = 1;
         }
         error_at_token(
             p,
-            p->next_tok_i,
+            p->head,
             "Unable to resolve type of declaration, an explicit type and/or "
             "a value must be provided for %.*s",
             ident_printf_len(stmt.declaration.ident),
@@ -988,7 +988,7 @@ static Statement var_decl(USE Parser p, Placement plcmnt) {
         stmt.tag = STMT_UNPARSABLE;
     }
 end:
-    stmt.span.end = p->next_tok_i;
+    stmt.span.end = p->head;
     return stmt;
 }
 
@@ -997,7 +997,7 @@ static Statement block_stmt(USE Parser p) {
     size_t cap = 8;
     size_t count = 0;
     size_t alloc_index = p->build_allocs.count;
-    size_t start = p->next_tok_i;
+    size_t start = p->head;
     tracked_alloc(p, sizeof(Statement[8]));
 #define BODY (p->build_allocs.ptrs[alloc_index])
 
@@ -1018,7 +1018,7 @@ static Statement block_stmt(USE Parser p) {
     if (!advance_on(p, TOKEN_R_CURLY)) {
         error_at_token(
             p,
-            p->next_tok_i,
+            p->head,
             "Unclosed block (started on line %zu)",
             p->tokens[start].line
         );
@@ -1030,7 +1030,7 @@ static Statement block_stmt(USE Parser p) {
         .tag = STMT_BLOCK,
         .block = block,
         .span.start = start,
-        .span.end = p->next_tok_i
+        .span.end = p->head
     };
     return stmt;
 #undef BODY
@@ -1038,7 +1038,7 @@ static Statement block_stmt(USE Parser p) {
 
 static Statement cond_stmt(USE Parser p) {
     Statement stmt = {
-        .tag = STMT_IF, .conditional = {}, .span.start = p->next_tok_i
+        .tag = STMT_IF, .conditional = {}, .span.start = p->head
     };
 
     if (!consume(p, TOKEN_L_PAREN, "Expect '(' after 'if'")) {
@@ -1079,7 +1079,7 @@ static Statement cond_stmt(USE Parser p) {
     }
 
 end:
-    stmt.span.end = p->next_tok_i;
+    stmt.span.end = p->head;
     return stmt;
 }
 
@@ -1098,12 +1098,12 @@ static Statement expr_stmt(USE Parser p) {
     if (!consume(p, TOKEN_SEMICOLON, "Expect ';' after expression statement")) {
         stmt.tag = STMT_UNPARSABLE;
     }
-    stmt.span.end = p->next_tok_i;
+    stmt.span.end = p->head;
     return stmt;
 }
 
 static Statement while_stmt(USE Parser p, String *_Nullable label) {
-    size_t start = label ? p->next_tok_i - 3 : p->next_tok_i - 1;
+    size_t start = label ? p->head - 3 : p->head - 1;
     if (!consume(p, TOKEN_L_PAREN, "Expect '(' before loop condition"))
         goto err;
     UCLExpression *cond = expression(p);
@@ -1125,19 +1125,19 @@ static Statement while_stmt(USE Parser p, String *_Nullable label) {
 
 err:
     return (Statement){
-        .tag = STMT_UNPARSABLE, .span = {.start = start, .end = p->next_tok_i}
+        .tag = STMT_UNPARSABLE, .span = {.start = start, .end = p->head}
     };
 }
 
 static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
-    size_t start = label ? p->next_tok_i - 3 : p->next_tok_i - 1;
+    size_t start = label ? p->head - 3 : p->head - 1;
     if (!consume(p, TOKEN_L_PAREN, "Expect '(' before loop ")) goto err;
     String iter_var = current(p).lexeme;
     if (!consume(p, TOKEN_IDENT, "Expect iteration name")) goto err;
 
     if (!consume(p, TOKEN_IN, "Expect 'in' after iteration name")) goto err;
     advance(p);
-    size_t iterable_start = p->next_tok_i;
+    size_t iterable_start = p->head;
     UCLExpression *array = expression(p);
     if (!array) goto err;
     if (!consume(p, TOKEN_R_PAREN, "Expect ')' after iterable ")) goto err;
@@ -1167,7 +1167,7 @@ static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
 
     return (Statement){
         .tag = STMT_FOREACH,
-        .span = {.start = start, .end = p->next_tok_i},
+        .span = {.start = start, .end = p->head},
         .foreach_loop = {
             .label = label,
             .iter_var = iter_var,
@@ -1179,7 +1179,7 @@ static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
 err:
     return (Statement){
         .tag = STMT_UNPARSABLE,
-        .span = {.start = start, .end = p->next_tok_i},
+        .span = {.start = start, .end = p->head},
     };
 }
 
@@ -1216,7 +1216,7 @@ Statement get_statement(USE Parser p) {
         case TOKEN_FOREACH: s = foreach_stmt(p, NULL); break;
         case TOKEN_IDENT:
             String *_Nonnull label =
-                intern(p->idents, p->tokens[p->next_tok_i - 1].lexeme);
+                intern(p->idents, p->tokens[p->head - 1].lexeme);
             if (advance_on(p, TOKEN_COLON)) {
                 if (advance_on(p, TOKEN_FOREACH)) {
                     s = foreach_stmt(p, label);
@@ -1227,7 +1227,7 @@ Statement get_statement(USE Parser p) {
                 } else {
                     error_at_token(
                         p,
-                        p->next_tok_i - 2,
+                        p->head - 2,
                         "Labels are only supported on loops."
                     );
                 }
