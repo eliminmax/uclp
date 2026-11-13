@@ -18,16 +18,16 @@ void ucl_verror(
     const uchar *_Nonnull source,
     size_t source_size,
     const uchar *_Nonnull start,
-    size_t span_size,
+    const uchar *_Nonnull end,
     const char *_Nonnull fmt,
     va_list fmt_args
 ) {
     const uchar NODEREF *const _Nonnull source_end = &source[source_size];
-    REQUIRE(start + span_size <= source_end);
+    REQUIRE(end <= source_end);
     REQUIRE(*start < 0x80);
 
     const uchar *line_start = start;
-    const uchar *line_end = start + span_size;
+    const uchar *line_end = end;
 
     while (line_start > source && line_start[-1] != '\n') line_start--;
     while (line_end < source_end && line_end[1] != '\n') line_end++;
@@ -38,7 +38,8 @@ void ucl_verror(
     if (!HL_END) HL_END = select_color(stderr, "\x1b[0m");
 
     ptrdiff_t prefix_len = start - line_start;
-    ptrdiff_t suffix_len = line_end - &start[span_size] - 1;
+    ptrdiff_t span_size = end - start;
+    ptrdiff_t suffix_len = line_end - end;
 
     if (*ERR_HL) fputs(ERR_HL, stderr);
     vfprintf(stderr, fmt, fmt_args);
@@ -56,7 +57,7 @@ void ucl_verror(
     // bold black on yellow
     write_color(start, stderr, span_size, "1;43;30");
     // dim italics again
-    write_color(&start[span_size], stderr, suffix_len, "2;3");
+    write_color(end, stderr, suffix_len, "2;3");
     fputc('\n', stderr);
 }
 
@@ -65,7 +66,7 @@ extern inline void ucl_error(
     const uchar *_Nonnull,
     size_t,
     const uchar *_Nonnull,
-    size_t,
+    const uchar *_Nonnull,
     const char *_Nonnull,
     ...
 );

@@ -15,7 +15,7 @@ void ucl_verror(
     const uchar *_Nonnull source,
     size_t len,
     const uchar *_Nonnull start,
-    size_t span_size,
+    const uchar *_Nonnull end,
     const char *_Nonnull fmt,
     va_list fmt_args
 );
@@ -27,14 +27,14 @@ inline void ucl_error(
     const uchar *_Nonnull source,
     size_t len,
     const uchar *_Nonnull start,
-    size_t span_size,
+    const uchar *_Nonnull end,
     const char *_Nonnull fmt,
     ...
 ) {
     va_list fmt_args;
     va_start(fmt_args, fmt);
 
-    ucl_verror(line, source, len, start, span_size, fmt, fmt_args);
+    ucl_verror(line, source, len, start, end, fmt, fmt_args);
 
     va_end(fmt_args);
 }

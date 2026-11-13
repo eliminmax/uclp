@@ -86,7 +86,7 @@ static void error_at_token(USE Parser p, size_t index, const char *fmt, ...) {
         (uchar *)source.text,
         source.len,
         (uchar *)t.lexeme.text,
-        t.lexeme.len,
+        (uchar *)&t.lexeme.text[t.lexeme.len],
         fmt,
         fmt_args
     );

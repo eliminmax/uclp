@@ -61,7 +61,7 @@ static void scan_error(USE Scanner s, const char *_Nonnull fmt, ...) {
         s->source,
         s->source_size,
         s->start,
-        s->head - s->start,
+        s->head,
         fmt,
         fmt_args
     );
