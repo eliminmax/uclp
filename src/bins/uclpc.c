@@ -21,7 +21,7 @@
 #define BUF_SIZE 0x4000
 
 static String read_source(const char *path) {
-    int fd = open(path, O_RDONLY);
+    int fd = path ? open(path, O_RDONLY) : STDIN_FILENO;
     int err;
     String s = (String){0, NULL};
     if (fd < 0) goto read_error;
@@ -62,12 +62,13 @@ static String read_source(const char *path) {
             s.len = buf.size;
             s.text = checked_realloc(buf.mem, buf.size);
             free(read_buf);
+            break;
         }
         [[clang::unlikely]] default: {
             fprintf(
                 stderr,
-                "Unexpected error when checking file size of `%s`: %s\n",
-                path,
+                "Unexpected error when checking size of `%s`: %s\n",
+                path ? path : "stdin",
                 strerror(err)
             );
             exit(2);
@@ -106,73 +107,19 @@ void debug_print_token(Token TOK) {
 #include "lang/tokens.h"
 }
 
-struct line_alloc {
-    char *_Nonnull text;
-    size_t len;
-    struct line_alloc *_Nullable prev;
-};
-
-struct line_alloc *_Nullable repl_line(struct line_alloc *_Nullable prev) {
-    struct line_alloc *next_line = checked_malloc(sizeof(*next_line));
-    size_t n = 0;
-    char *text = NULL;
-    errno = 0;
-    ssize_t ret = getline(&text, &n, stdin);
-    if (ret < 0) {
-        free(text);
-        if (errno) [[clang::unlikely]] {
-            perror("Failed to read input");
-            abort();
-        }
-        free(next_line);
-        return NULL;
-    }
-
-    REQUIRE(text != NULL);
-    next_line->text = text;
-
-    next_line->len = ret;
-    next_line->prev = prev;
-    return next_line;
-}
-
 int main(int argc, char *argv[]) {
-    if (argc < 2) {
-        struct line_alloc *line = NULL;
-        struct line_alloc *new_line;
-        while ((new_line = repl_line(line))) {
-            line = new_line;
-            Parser p = parser((String){line->len, line->text});
-            Statement s = {.tag = STMT_UNPARSABLE};
-            while ((s = get_statement(p)).tag != STMT_END) { dbg_stmt(p, &s); }
-            free_parser(p);
-        }
-
-        while (line) {
-            struct line_alloc *prev = line->prev;
-            free(line->text);
-            free(line);
-            line = prev;
-        }
-
-        return 0;
-
-    } else if (argc == 2) {
-        AllocGroup ag = group_create();
-        bool had_error = false;
-        StringPool idents = new_pool(ag);
-        String source = read_source(argv[1]);
-        Scanner scanner = start_scanner(source, idents);
-        Token t;
-        while ((t = next_token(scanner)).type != TOKEN_EOF) {
-            if (t.type == TOKEN_UNPARSEABLE) had_error = true;
-            debug_print_token(t);
-        }
-
-        free_scanner(scanner);
-        free(source.text);
-        free_pool(idents);
-        group_free(ag);
-        return had_error;
+    const char *path = NULL;
+    String source;
+    switch (argc) {
+        case 2: path = argv[1];
+        case 0:
+        case 1: source = read_source(path); break;
+        default: fprintf(stderr, "Usage: %s [filename]\n", argv[0]); return 1;
     }
+
+    Parser p = parser(source);
+    Statement s = {.tag = STMT_UNPARSABLE};
+
+    while ((s = get_statement(p)).tag != STMT_END) { dbg_stmt(p, &s); }
+    return 0;
 }
