@@ -3,6 +3,9 @@
  *
  * SPDX-License-Identifier: GPL-3.0-only
  */
+
+#include "parser_common.h"
+
 #include "scanner.h"
 
 #include <ctype.h>

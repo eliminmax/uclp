@@ -1,0 +1,42 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Eli Array Minkoff
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+#include "parser.h" // IWYU pragma: export
+#include "table.h"
+#include "scanner.h"
+#include "string_manager.h"
+#include "token.h"
+
+struct var_scope {
+    struct var_scope *_Nullable outer;
+    HashTable vars;
+};
+
+// Metadata about a variable declaration
+struct declaration {
+    UCLType *_Nonnull type;
+    // used for error reporting when shadowing within the same scope
+    size_t line;
+};
+
+struct parser {
+    Scanner scanner;
+    AllocGroup ag;
+    StringPool idents;
+    HashTable types;
+
+    struct {
+        size_t count;
+        size_t cap;
+        void **ptrs;
+    } build_allocs;
+    struct var_scope *current_vars;
+    size_t ntokens;
+    size_t token_cap;
+    size_t next_tok_i;
+    Token *tokens [[clang::counted_by(ntokens)]];
+    bool panicking;
+};

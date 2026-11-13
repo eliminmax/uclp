@@ -8,7 +8,7 @@
  * Crafting Interpreters book.
  */
 
-#include "parser.h"
+#include "parser_common.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -42,37 +42,6 @@ typedef UCLExpression *_Nullable (*PrefixFn)(USE Parser);
 typedef UCLExpression *_Nullable (*InfixFn)(
     USE Parser, UCLExpression *_Nonnull
 );
-
-struct var_scope {
-    struct var_scope *_Nullable outer;
-    HashTable vars;
-};
-
-// Metadata about a variable declaration
-struct declaration {
-    UCLType *_Nonnull type;
-    // used for error reporting when shadowing within the same scope
-    size_t line;
-};
-
-struct parser {
-    Scanner scanner;
-    AllocGroup ag;
-    StringPool idents;
-    HashTable types;
-
-    struct {
-        size_t count;
-        size_t cap;
-        void **ptrs;
-    } build_allocs;
-    struct var_scope *current_vars;
-    size_t ntokens;
-    size_t token_cap;
-    size_t next_tok_i;
-    Token *tokens [[clang::counted_by(ntokens)]];
-    bool panicking;
-};
 
 static void *_Nonnull tracked_alloc(USE Parser p, size_t sz) {
     if (p->build_allocs.count == p->build_allocs.cap) {
