@@ -26,8 +26,8 @@ void ucl_verror(
     REQUIRE(end <= source_end);
     REQUIRE(*start < 0x80);
 
-    const uchar *line_start = start;
-    const uchar *line_end = end;
+    const uchar *line_start = (const uchar *)start;
+    const uchar *line_end = (const uchar *)end;
 
     while (line_start > source && line_start[-1] != '\n') line_start--;
     while (line_end + 1 < source_end && line_end[1] != '\n') line_end++;

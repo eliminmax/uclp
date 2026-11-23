@@ -283,6 +283,15 @@ static Token current(USE Parser p) {
     return p->tokens[p->head - 1];
 }
 
+static AstSpan current_span(USE Parser p) {
+    REQUIRE(p->head > 0);
+    String lexeme = current(p).lexeme;
+    return (AstSpan){
+        .start = lexeme.text,
+        .end = lexeme.text + lexeme.len,
+    };
+}
+
 static bool advance_on(USE Parser p, TokenType type) {
     if (peek(p).type == type) {
         p->head++;
@@ -450,7 +459,7 @@ typedef struct {
 static UCLExpression *_Nullable subexpr(USE Parser, enum expr_prec);
 
 static UCLExpression *_Nullable array(USE Parser p) {
-    size_t start = p->head - 1;
+    const char *start = p->tokens[p->head - 1].lexeme.text;
     if (advance(p).type == TOKEN_R_SQUARE) {
         error_at_token(p, p->head - 1, "Empty arrays are not supported");
         return NULL;
@@ -485,7 +494,7 @@ static UCLExpression *_Nullable array(USE Parser p) {
     expr->array = PTR;
     expr->type = NULL;
     expr->span.start = start;
-    expr->span.end = p->head;
+    expr->span.end = start + p->tokens[p->head - 1].lexeme.len;
     return expr;
 #undef PTR
 #undef ARR
@@ -526,8 +535,8 @@ static ucl_i8 parse_char(const char *_Nonnull *const _Nonnull chr) {
 static UCLExpression *_Nonnull literal(USE Parser p) {
     UCLExpression *expr = alloc_expr(p);
     expr->tag = XPR_LITERAL;
-    expr->span.start = p->head - 1;
-    expr->span.end = p->head;
+    expr->span.start = p->tokens[p->head - 1].lexeme.text;
+    expr->span.end = expr->span.start + p->tokens[p->head - 1].lexeme.len;
     TokenType ty;
     switch (ty = current(p).type) {
         case TOKEN_CHAR: {
@@ -578,7 +587,7 @@ static UCLExpression *_Nonnull literal(USE Parser p) {
 }
 
 static UCLExpression *_Nullable grouping(USE Parser p) {
-    size_t start = p->head - 1;
+    const char *start = current(p).lexeme.text;
     advance(p);
     UCLExpression *grouped = expression(p);
     if (!grouped) return NULL;
@@ -591,7 +600,7 @@ static UCLExpression *_Nullable grouping(USE Parser p) {
     expr->tag = XPR_GROUP;
     expr->grouped = grouped;
     expr->span.start = start;
-    expr->span.end = p->head;
+    expr->span.end = peek(p).lexeme.text;
     return expr;
 }
 
@@ -612,14 +621,13 @@ static UCLExpression *_Nullable ident(USE Parser p) {
         return NULL;
     }
 
-    expr->span.start = p->head - 1;
-    expr->span.end = p->head;
+    expr->span.start = current(p).lexeme.text;
+    expr->span.end = peek(p).lexeme.text;
     return expr;
 }
 
 static UCLExpression *_Nullable unary(USE Parser p) {
     REQUIRE(p->head > 0);
-    size_t start = p->head - 1;
     UCLExpression *expr = alloc_expr(p);
     expr->tag = XPR_UNARY;
     expr->unary.op = current(p).type;
@@ -627,13 +635,11 @@ static UCLExpression *_Nullable unary(USE Parser p) {
     if (!(expr->unary.operand = subexpr(p, XPREC_UNARY))) [[clang::unlikely]] {
         return NULL;
     }
-    expr->span.start = start;
-    expr->span.end = p->head;
+    expr->span = current_span(p);
     return expr;
 }
 
 static UCLExpression *_Nullable typecast(USE Parser p) {
-    size_t start = p->head - 1;
     UCLType *type = read_type(p);
     if (type == NULL) return NULL;
     if (!consume(p, TOKEN_R_CURLY, "Expect '}' after cast type")) {
@@ -648,8 +654,7 @@ static UCLExpression *_Nullable typecast(USE Parser p) {
         [[clang::unlikely]] {
         return NULL;
     }
-    expr->span.start = start;
-    expr->span.end = p->head;
+    expr->span = current_span(p);
     return expr;
 }
 
@@ -665,7 +670,7 @@ static UCLExpression *_Nullable index_(
     if (!consume(p, TOKEN_R_SQUARE, "expect ']' after array index.")) {
         return NULL;
     }
-    new_expr->span.end = p->head;
+    new_expr->span.end = current_span(p).end;
     e = new_expr;
 
     return e;
@@ -700,7 +705,7 @@ static UCLExpression *_Nullable call(USE Parser p, UCLExpression *_Nonnull e) {
     }
 
     new_expr->span.start = e->span.start;
-    new_expr->span.end = p->head;
+    new_expr->span.end = current_span(p).end;
     e = new_expr;
 
     return e;
@@ -843,10 +848,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
     PrefixFn pref;
     if (!(pref = XPR_RULES[current(p).type].prefix)) {
         error_at_token(
-            p,
-            p->head - 1,
-            "Expect expression (t: %d).",
-            (int)current(p).type
+            p, p->head - 1, "Expect expression (t: %d).", (int)current(p).type
         );
         return NULL;
     }
@@ -863,7 +865,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
         a = infix(p, a);
         if (!(a)) return NULL;
         if (!typeck_expr(typeck_ctx(p), a)) {
-            error_at_token(p, a->span.end, "Type error");
+            error_at_token(p, p->head - 1, "Type error");
             return NULL;
         }
     }
@@ -911,7 +913,7 @@ bool declare_variable(
 static Statement var_decl(USE Parser p, Placement plcmnt) {
     size_t start = p->head - 1;
     Statement stmt = {.tag = STMT_VAR_DEC};
-    stmt.span.start = start;
+    stmt.span = current_span(p);
     if (!consume(p, TOKEN_IDENT, "Expect variable name")) {
         stmt.tag = STMT_UNPARSABLE;
         goto end;
@@ -947,10 +949,7 @@ static Statement var_decl(USE Parser p, Placement plcmnt) {
                 // NULL terminate the message
                 append_chars(&buf, 1, u8"");
                 error_at_token(
-                    p,
-                    p->head - 1,
-                    "Type mismatch: declared a %s",
-                    buf.mem
+                    p, p->head - 1, "Type mismatch: declared a %s", buf.mem
                 );
                 free(buf.mem);
             }
@@ -988,7 +987,7 @@ static Statement var_decl(USE Parser p, Placement plcmnt) {
         stmt.tag = STMT_UNPARSABLE;
     }
 end:
-    stmt.span.end = p->head;
+    stmt.span.end = current_span(p).end;
     return stmt;
 }
 
@@ -1029,17 +1028,14 @@ static Statement block_stmt(USE Parser p) {
     Statement stmt = {
         .tag = STMT_BLOCK,
         .block = block,
-        .span.start = start,
-        .span.end = p->head
+        .span = current_span(p),
     };
     return stmt;
 #undef BODY
 }
 
 static Statement cond_stmt(USE Parser p) {
-    Statement stmt = {
-        .tag = STMT_IF, .conditional = {}, .span.start = p->head
-    };
+    Statement stmt = {.tag = STMT_IF, .conditional = {}, .span = current_span(p)};
 
     if (!consume(p, TOKEN_L_PAREN, "Expect '(' after 'if'")) {
         stmt.tag = STMT_UNPARSABLE;
@@ -1079,7 +1075,7 @@ static Statement cond_stmt(USE Parser p) {
     }
 
 end:
-    stmt.span.end = p->head;
+    stmt.span.end = current_span(p).end;
     return stmt;
 }
 
@@ -1098,12 +1094,12 @@ static Statement expr_stmt(USE Parser p) {
     if (!consume(p, TOKEN_SEMICOLON, "Expect ';' after expression statement")) {
         stmt.tag = STMT_UNPARSABLE;
     }
-    stmt.span.end = p->head;
+    stmt.span.end = current_span(p).end;
     return stmt;
 }
 
 static Statement while_stmt(USE Parser p, String *_Nullable label) {
-    size_t start = label ? p->head - 3 : p->head - 1;
+    const char *start = p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
     if (!consume(p, TOKEN_L_PAREN, "Expect '(' before loop condition"))
         goto err;
     UCLExpression *cond = expression(p);
@@ -1120,17 +1116,18 @@ static Statement while_stmt(USE Parser p, String *_Nullable label) {
             .label = label,
             .cond = cond,
             .body = body,
-        }
+        },
+        .span = {.start = start, .end = current_span(p).end}
     };
 
 err:
     return (Statement){
-        .tag = STMT_UNPARSABLE, .span = {.start = start, .end = p->head}
+        .tag = STMT_UNPARSABLE, .span = {.start = start, .end = current_span(p).end}
     };
 }
 
 static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
-    size_t start = label ? p->head - 3 : p->head - 1;
+    const char *start = p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
     if (!consume(p, TOKEN_L_PAREN, "Expect '(' before loop ")) goto err;
     String iter_var = current(p).lexeme;
     if (!consume(p, TOKEN_IDENT, "Expect iteration name")) goto err;
@@ -1167,7 +1164,7 @@ static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
 
     return (Statement){
         .tag = STMT_FOREACH,
-        .span = {.start = start, .end = p->head},
+        .span = {.start = start, .end = current_span(p).end},
         .foreach_loop = {
             .label = label,
             .iter_var = iter_var,
@@ -1179,7 +1176,7 @@ static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
 err:
     return (Statement){
         .tag = STMT_UNPARSABLE,
-        .span = {.start = start, .end = p->head},
+        .span = {.start = start, .end = current_span(p).end},
     };
 }
 
@@ -1226,9 +1223,7 @@ Statement get_statement(USE Parser p) {
                     break;
                 } else {
                     error_at_token(
-                        p,
-                        p->head - 2,
-                        "Labels are only supported on loops."
+                        p, p->head - 2, "Labels are only supported on loops."
                     );
                 }
             } else {
@@ -1294,13 +1289,10 @@ static void dbg_expr_inner(
     size_t indent
 ) {
     REQUIRE(expr->span.end > expr->span.start);
-    REQUIRE(expr->span.end <= p->ntokens);
 
 #define FIXED(s) append_chars(buf, sizeof(s) - 1, u8##s)
-    const Token end_t = p->tokens[expr->span.end - 1];
-
-    const char *start = p->tokens[expr->span.start].lexeme.text;
-    const char NODEREF *end = &end_t.lexeme.text[end_t.lexeme.len];
+    const char *start = expr->span.start;
+    const char NODEREF *end = expr->span.end;
     write_indent(buf, indent);
     FIXED("<\"");
     append_chars(buf, end - start, (const uchar *)start);
@@ -1325,8 +1317,7 @@ static void dbg_expr_inner(
             break;
         case XPR_UNARY: {
             FIXED("Unary `");
-            String s = p->tokens[expr->span.start].lexeme;
-            append_chars(buf, s.len, (const uchar *)s.text);
+            append_chars(buf, end - start, (const uchar *)start);
             FIXED("`(\n");
             dbg_expr_inner(p, expr->unary.operand, buf, indent + 1);
             FIXED("\n");
@@ -1336,8 +1327,7 @@ static void dbg_expr_inner(
         }
         case XPR_BINARY: {
             FIXED("Binary `");
-            String s = p->tokens[expr->binary.rhs->span.start - 1].lexeme;
-            append_chars(buf, s.len, (const uchar *)s.text);
+            append_chars(buf, end - start, (const uchar *)start);
             FIXED("`(\n");
             dbg_expr_inner(p, expr->binary.lhs, buf, indent + 1);
             FIXED(",\n");
@@ -1382,8 +1372,7 @@ static void dbg_expr_inner(
                 FIXED("Assign(\n");
             } else {
                 FIXED("Compound Assign <");
-                String s = p->tokens[expr->assign.value->span.start - 1].lexeme;
-                append_chars(buf, s.len, (const uchar *)s.text);
+                append_chars(buf, end - start, (const uchar *)start);
                 FIXED(">(\n");
             }
             dbg_expr_inner(p, expr->assign.place, buf, indent + 1);
@@ -1437,12 +1426,10 @@ void dbg_stmt_inner(
     if (stmt->tag == STMT_UNPARSABLE) return;
 
     REQUIRE(stmt->span.end > stmt->span.start);
-    REQUIRE(stmt->span.end <= p->ntokens);
 
-    const Token end_t = p->tokens[stmt->span.end - 1];
 
-    const char *start = p->tokens[stmt->span.start].lexeme.text;
-    const char *end = &end_t.lexeme.text[end_t.lexeme.len];
+    const char *start = stmt->span.start;
+    const char *end = stmt->span.end;
 
     write_indent(buf, indent);
     FIXED("Statement <\"");

@@ -5,9 +5,9 @@
  */
 
 #include "parser.h" // IWYU pragma: export
-#include "table.h"
 #include "scanner.h"
 #include "string_manager.h"
+#include "table.h"
 #include "token.h"
 
 struct var_scope {
@@ -40,3 +40,11 @@ struct parser {
     Token *_Nullable tokens [[clang::counted_by(ntokens)]];
     bool panicking;
 };
+
+void error_at_span(
+    [[clang::use_handle("scanner")]] const Scanner s,
+    size_t line,
+    AstSpan span,
+    const char *fmt,
+    ...
+);

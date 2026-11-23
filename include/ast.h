@@ -16,8 +16,9 @@
 typedef enum : uint8_t { STORE_STACK, STORE_STATIC } Placement;
 
 typedef struct {
-    size_t start;
-    size_t end;
+    size_t line;
+    const char *_Nonnull start;
+    const char *_Nonnull end;
 } AstSpan;
 
 typedef struct expression {
