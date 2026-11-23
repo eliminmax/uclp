@@ -9,8 +9,6 @@
 // long as the pool is live, and the keys are their own values, so some
 // implementation decisions I made for the general HashTable don't carry over.
 
-#include "string_manager.h"
-
 #include <stdckdint.h>
 #include <stdint.h>
 #include <string.h>
@@ -18,6 +16,7 @@
 #include "hash.h"
 #include "mem/arena.h"
 #include "mem/checked.h"
+#include "string_manager.h"
 
 static bool ident_match(String a, String b) {
     return a.len == b.len && memcmp(a.text, b.text, a.len) == 0;

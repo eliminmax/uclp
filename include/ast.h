@@ -8,10 +8,10 @@
 #define UCLP_AST
 #include <stdint.h>
 
-#include "token.h"
 #include "lang/types.h"
 #include "sized_string.h"
 #include "tagged_union.h"
+#include "token.h"
 
 typedef enum : uint8_t { STORE_STACK, STORE_STATIC } Placement;
 

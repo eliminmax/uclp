@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
-#include "parser_common.h"
-
 #include "scanner.h"
 
 #include <ctype.h>
@@ -16,6 +14,7 @@
 
 #include "annotations.h"
 #include "mem/checked.h"
+#include "parser_common.h"
 #include "printerr.h"
 #include "safety.h"
 #include "token.h"
@@ -51,19 +50,15 @@ Scanner start_scanner(
 }
 
 [[gnu::cold, gnu::format(__printf__, 4, 5)]]
-void error_at_span(USE Scanner s, size_t line, AstSpan span, const char *fmt, ...) {
+void error_at_span(
+    USE Scanner s, size_t line, AstSpan span, const char *fmt, ...
+) {
     REQUIRE(span.start < span.end);
     va_list fmt_args;
     va_start(fmt_args, fmt);
 
     ucl_verror(
-        line,
-        s->source,
-        s->source_size,
-        span.start,
-        span.end,
-        fmt,
-        fmt_args
+        line, s->source, s->source_size, span.start, span.end, fmt, fmt_args
     );
     va_end(fmt_args);
 }
@@ -75,13 +70,7 @@ static void scan_error(USE Scanner s, const char *_Nonnull fmt, ...) {
     va_start(fmt_args, fmt);
 
     ucl_verror(
-        s->line,
-        s->source,
-        s->source_size,
-        s->start,
-        s->head,
-        fmt,
-        fmt_args
+        s->line, s->source, s->source_size, s->start, s->head, fmt, fmt_args
     );
     va_end(fmt_args);
 }

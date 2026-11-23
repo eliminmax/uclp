@@ -8,8 +8,8 @@
 
 #include <stdint.h>
 
-#include "sized_string.h"
 #include "mem/arena.h"
+#include "sized_string.h"
 typedef struct string_pool *_Nonnull StringPool;
 
 [[clang::acquire_handle("pool")]]

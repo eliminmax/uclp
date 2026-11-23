@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+#include "typeck.h"
+
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -17,7 +19,6 @@
 #include "safety.h"
 #include "table.h"
 #include "todo.h"
-#include "typeck.h"
 
 typedef UCLType *_Nullable (*UnaryResolver)(TypeckCtx, UCLExpression *_Nonnull);
 typedef UCLType *_Nullable (*BinaryResolver)(

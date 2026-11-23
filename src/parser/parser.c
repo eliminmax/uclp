@@ -8,8 +8,6 @@
  * Crafting Interpreters book.
  */
 
-#include "parser_common.h"
-
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
@@ -24,6 +22,7 @@
 #include "mem/arena.h"
 #include "mem/checked.h"
 #include "mem/dynarray.h"
+#include "parser_common.h"
 #include "printerr.h"
 #include "scanner.h"
 #include "sized_string.h"
@@ -336,9 +335,7 @@ static UCLType *read_type(USE Parser p) {
             }
             break;
         }
-        default:
-            error_at_token(p, p->head - 1, "Expected type");
-            return NULL;
+        default: error_at_token(p, p->head - 1, "Expected type"); return NULL;
     }
 
     write_type(type, &name_buf);
@@ -382,9 +379,7 @@ static UCLType *read_type(USE Parser p) {
                     }
                 } else {
                     error_at_token(
-                        p,
-                        p->head - 1,
-                        "Array size must be numeric literal"
+                        p, p->head - 1, "Array size must be numeric literal"
                     );
                 }
                 if (new_alloc) {
@@ -399,9 +394,7 @@ static UCLType *read_type(USE Parser p) {
                 free(type);
                 new_alloc = false;
             }
-            error_at_token(
-                p, p->head - 1, "Expect ']' after array size."
-            );
+            error_at_token(p, p->head - 1, "Expect ']' after array size.");
             return NULL;
         }
 
@@ -1035,7 +1028,9 @@ static Statement block_stmt(USE Parser p) {
 }
 
 static Statement cond_stmt(USE Parser p) {
-    Statement stmt = {.tag = STMT_IF, .conditional = {}, .span = current_span(p)};
+    Statement stmt = {
+        .tag = STMT_IF, .conditional = {}, .span = current_span(p)
+    };
 
     if (!consume(p, TOKEN_L_PAREN, "Expect '(' after 'if'")) {
         stmt.tag = STMT_UNPARSABLE;
@@ -1099,7 +1094,8 @@ static Statement expr_stmt(USE Parser p) {
 }
 
 static Statement while_stmt(USE Parser p, String *_Nullable label) {
-    const char *start = p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
+    const char *start =
+        p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
     if (!consume(p, TOKEN_L_PAREN, "Expect '(' before loop condition"))
         goto err;
     UCLExpression *cond = expression(p);
@@ -1112,22 +1108,25 @@ static Statement while_stmt(USE Parser p, String *_Nullable label) {
 
     return (Statement){
         .tag = STMT_WHILE,
-        .while_loop = {
-            .label = label,
-            .cond = cond,
-            .body = body,
-        },
+        .while_loop =
+            {
+                .label = label,
+                .cond = cond,
+                .body = body,
+            },
         .span = {.start = start, .end = current_span(p).end}
     };
 
 err:
     return (Statement){
-        .tag = STMT_UNPARSABLE, .span = {.start = start, .end = current_span(p).end}
+        .tag = STMT_UNPARSABLE,
+        .span = {.start = start, .end = current_span(p).end}
     };
 }
 
 static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
-    const char *start = p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
+    const char *start =
+        p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
     if (!consume(p, TOKEN_L_PAREN, "Expect '(' before loop ")) goto err;
     String iter_var = current(p).lexeme;
     if (!consume(p, TOKEN_IDENT, "Expect iteration name")) goto err;
@@ -1426,7 +1425,6 @@ void dbg_stmt_inner(
     if (stmt->tag == STMT_UNPARSABLE) return;
 
     REQUIRE(stmt->span.end > stmt->span.start);
-
 
     const char *start = stmt->span.start;
     const char *end = stmt->span.end;
