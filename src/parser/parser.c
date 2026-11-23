@@ -69,7 +69,9 @@ static void *_Nonnull tracked_alloc(USE Parser p, size_t sz) {
 }
 
 [[gnu::cold, gnu::format(__printf__, 3, 4)]]
-static void error_at_token(USE Parser p, size_t index, const char *fmt, ...) {
+static void error_at_token(
+    USE Parser p, size_t index, const char8_t *fmt, ...
+) {
     REQUIRE(index < p->ntokens);
     if (p->panicking) return;
     p->panicking = true;
@@ -82,10 +84,10 @@ static void error_at_token(USE Parser p, size_t index, const char *fmt, ...) {
     String source = get_source(p->scanner);
     ucl_verror(
         t.line,
-        (uchar *)source.text,
+        source.text,
         source.len,
-        (uchar *)t.lexeme.text,
-        (uchar *)&t.lexeme.text[t.lexeme.len],
+        t.lexeme.text,
+        &t.lexeme.text[t.lexeme.len],
         fmt,
         fmt_args
     );
@@ -184,11 +186,11 @@ static uintmax_t number_at(USE Parser p, int offset, int fallback) {
 
 too_large:
     if (t.lexeme.len > 0x1000) {
-        error_at_token(p, offset, "too large: '%4093s...'", t.lexeme.text);
+        error_at_token(p, offset, u8"too large: '%4093s...'", t.lexeme.text);
         return -1;
     } else {
         error_at_token(
-            p, offset, "too large: '%.*s'", (int)t.lexeme.len, t.lexeme.text
+            p, offset, u8"too large: '%.*s'", (int)t.lexeme.len, t.lexeme.text
         );
         return -1;
     }
@@ -201,11 +203,11 @@ static inline void init_type_map(USE Parser p) {
     };
 
     const String KEYS[5] = {
-        {.len = 2, .text = "i8"},
-        {.len = 3, .text = "i16"},
-        {.len = 3, .text = "i32"},
-        {.len = 3, .text = "i64"},
-        {.len = 8, .text = "*dynamic"},
+        {.len = 2, .text = u8"i8"},
+        {.len = 3, .text = u8"i16"},
+        {.len = 3, .text = u8"i32"},
+        {.len = 3, .text = u8"i64"},
+        {.len = 8, .text = u8"*dynamic"},
     };
 
     const UCLType TYPES[5] = {
@@ -304,27 +306,27 @@ struct [[deprecated]] consume_result {
 };
 
 [[nodiscard, gnu::format_matches(__printf__, 3, "")]]
-static bool consume(USE Parser p, enum token_type ty, const char *msg) {
+static bool consume(USE Parser p, enum token_type ty, const char8_t *msg) {
     if (advance_on(p, ty)) [[clang::likely]] { return true; }
     error_at_token(p, p->head, msg);
     return false;
 }
 
-extern inline String as_string(CharBuffer);
+extern inline String as_string(Utf8Buffer);
 
 static UCLType *read_type(USE Parser p) {
     UCLType *type = NULL;
-    CharBuffer name_buf = (CharBuffer){0, 0, NULL};
+    Utf8Buffer name_buf = (Utf8Buffer){0, 0, NULL};
     bool new_alloc = false;
     switch (advance(p).type) {
-        case TOKEN_I8: type = ht_lookup(p->types, (String){2, "i8"}); break;
-        case TOKEN_I16: type = ht_lookup(p->types, (String){3, "i16"}); break;
-        case TOKEN_I32: type = ht_lookup(p->types, (String){3, "i32"}); break;
-        case TOKEN_I64: type = ht_lookup(p->types, (String){3, "i64"}); break;
+        case TOKEN_I8: type = ht_lookup(p->types, (String){2, u8"i8"}); break;
+        case TOKEN_I16: type = ht_lookup(p->types, (String){3, u8"i16"}); break;
+        case TOKEN_I32: type = ht_lookup(p->types, (String){3, u8"i32"}); break;
+        case TOKEN_I64: type = ht_lookup(p->types, (String){3, u8"i64"}); break;
         case TOKEN_DEREF:
         case TOKEN_MUL: {
             if (advance_on(p, TOKEN_DYNAMIC)) {
-                type = ht_lookup(p->types, (String){8, "*dynamic"});
+                type = ht_lookup(p->types, (String){8, u8"*dynamic"});
             } else {
                 UCLType *pointee_type = read_type(p);
                 if (pointee_type == NULL) return NULL;
@@ -335,7 +337,7 @@ static UCLType *read_type(USE Parser p) {
             }
             break;
         }
-        default: error_at_token(p, p->head - 1, "Expected type"); return NULL;
+        default: error_at_token(p, p->head - 1, u8"Expected type"); return NULL;
     }
 
     write_type(type, &name_buf);
@@ -374,17 +376,19 @@ static UCLType *read_type(USE Parser p) {
                         error_at_token(
                             p,
                             p->head - 1,
-                            "Array size can't have a size suffix"
+                            u8"Array size can't have a size suffix"
                         );
                     }
                 } else {
                     error_at_token(
-                        p, p->head - 1, "Array size must be numeric literal"
+                        p, p->head - 1, u8"Array size must be numeric literal"
                     );
                 }
                 if (new_alloc) {
                     free(type);
+                    // update new_alloc to future-proof for future changes
                     new_alloc = false;
+                    (void)new_alloc; // avoid detection of dead assignment
                 }
                 return NULL;
         }
@@ -392,9 +396,11 @@ static UCLType *read_type(USE Parser p) {
         if (!advance_on(p, TOKEN_R_SQUARE)) {
             if (new_alloc) {
                 free(type);
+                // update new_alloc to future-proof for future changes
                 new_alloc = false;
+                (void)new_alloc; // avoid detection of dead assignment
             }
-            error_at_token(p, p->head - 1, "Expect ']' after array size.");
+            error_at_token(p, p->head - 1, u8"Expect ']' after array size.");
             return NULL;
         }
 
@@ -415,7 +421,9 @@ static UCLType *read_type(USE Parser p) {
     if (cached) {
         if (new_alloc) {
             free(type);
+            // update new_alloc to future-proof for future changes
             new_alloc = false;
+            (void)new_alloc; // avoid detection of dead assignment
         }
         free(name_buf.mem);
         type = cached;
@@ -452,9 +460,9 @@ typedef struct {
 static UCLExpression *_Nullable subexpr(USE Parser, enum expr_prec);
 
 static UCLExpression *_Nullable array(USE Parser p) {
-    const char *start = p->tokens[p->head - 1].lexeme.text;
+    const char8_t *start = p->tokens[p->head - 1].lexeme.text;
     if (advance(p).type == TOKEN_R_SQUARE) {
-        error_at_token(p, p->head - 1, "Empty arrays are not supported");
+        error_at_token(p, p->head - 1, u8"Empty arrays are not supported");
         return NULL;
     }
 
@@ -482,7 +490,7 @@ static UCLExpression *_Nullable array(USE Parser p) {
         if (!(ARR->vals[ARR->size++] = expression(p))) return NULL;
     } while (advance_on(p, TOKEN_COMMA) && (advance(p), true));
 
-    if (!consume(p, TOKEN_R_SQUARE, "Expect ']' after array")) return NULL;
+    if (!consume(p, TOKEN_R_SQUARE, u8"Expect ']' after array")) return NULL;
 
     expr->array = PTR;
     expr->type = NULL;
@@ -493,13 +501,13 @@ static UCLExpression *_Nullable array(USE Parser p) {
 #undef ARR
 }
 
-static ucl_i8 parse_char(const char *_Nonnull *const _Nonnull chr) {
+static ucl_i8 parse_char(const char8_t *_Nonnull *const _Nonnull chr) {
     static_assert(UINT8_MAX == UCHAR_MAX);
     if (**chr == '\\') {
         switch (*++(*chr)) {
             case 'x': {
                 uint8_t ret;
-                *chr += sscanf(*chr, "x%2" SCNx8, &ret);
+                *chr += sscanf((const char *)*chr, "x%2" SCNx8, &ret);
                 return (ucl_i8){.u = ret};
             }
             case 'n': (*chr)++; return (ucl_i8){.u = u8'\n'};
@@ -508,7 +516,7 @@ static ucl_i8 parse_char(const char *_Nonnull *const _Nonnull chr) {
             default: {
                 if (**chr >= '0' && **chr <= '9') {
                     uint8_t ret;
-                    *chr += sscanf(*chr, "%" SCNo8, &ret);
+                    *chr += sscanf((const char *)*chr, "%" SCNo8, &ret);
                     return (ucl_i8){.u = ret};
                 }
                 // remaining escapes are \\, \", and \', so handle normally
@@ -533,8 +541,8 @@ static UCLExpression *_Nonnull literal(USE Parser p) {
     TokenType ty;
     switch (ty = current(p).type) {
         case TOKEN_CHAR: {
-            expr->type = ht_lookup(p->types, (String){2, "i8"});
-            const char *text = current(p).lexeme.text + 1;
+            expr->type = ht_lookup(p->types, (String){2, u8"i8"});
+            const char8_t *text = current(p).lexeme.text + 1;
             expr->literal.tag = LIT_I8;
             expr->literal._i8 = parse_char(&text);
             return expr;
@@ -543,7 +551,7 @@ static UCLExpression *_Nonnull literal(USE Parser p) {
             String lexeme = current(p).lexeme;
             size_t len = lexeme.len - 2;
             expr->type = array_of(
-                typeck_ctx(p), len, ht_lookup(p->types, (String){2, "i8"})
+                typeck_ctx(p), len, ht_lookup(p->types, (String){2, u8"i8"})
             );
             expr->literal.tag = LIT_STR;
             expr->literal.string = (String){len, &lexeme.text[1]};
@@ -554,23 +562,23 @@ static UCLExpression *_Nonnull literal(USE Parser p) {
             switch ((ty - TOKEN_INT_BIN) % 5) {
                 case 1:
                     expr->literal.tag = LIT_I8;
-                    expr->type = ht_lookup(p->types, (String){2, "i8"});
+                    expr->type = ht_lookup(p->types, (String){2, u8"i8"});
                     expr->literal._i8.u = value;
                     return expr;
                 case 2:
                     expr->literal.tag = LIT_I16;
-                    expr->type = ht_lookup(p->types, (String){3, "i16"});
+                    expr->type = ht_lookup(p->types, (String){3, u8"i16"});
                     expr->literal._i16.u = value;
                     return expr;
                 case 0:
                 case 3:
                     expr->literal.tag = LIT_I32;
-                    expr->type = ht_lookup(p->types, (String){3, "i32"});
+                    expr->type = ht_lookup(p->types, (String){3, u8"i32"});
                     expr->literal._i32.u = value;
                     return expr;
                 case 4:
                     expr->literal.tag = LIT_I64;
-                    expr->type = ht_lookup(p->types, (String){3, "i64"});
+                    expr->type = ht_lookup(p->types, (String){3, u8"i64"});
                     expr->literal._i64.u = value;
                     return expr;
                 default: UNREACHABLE("Modulo operation");
@@ -580,12 +588,12 @@ static UCLExpression *_Nonnull literal(USE Parser p) {
 }
 
 static UCLExpression *_Nullable grouping(USE Parser p) {
-    const char *start = current(p).lexeme.text;
+    const char8_t *start = current(p).lexeme.text;
     advance(p);
     UCLExpression *grouped = expression(p);
     if (!grouped) return NULL;
     if (!consume(
-            p, TOKEN_R_PAREN, "Expected ')' after parenthesized expression"
+            p, TOKEN_R_PAREN, u8"Expected ')' after parenthesized expression"
         )) {
         return NULL;
     }
@@ -604,12 +612,12 @@ static UCLExpression *_Nullable ident(USE Parser p) {
     expr->var_name = intern(p->idents, tok.lexeme);
     expr->type = type_of_binding(p, p->current_vars, expr->var_name);
     if (expr->type == NULL) {
-        CharBuffer buf = {};
+        Utf8Buffer buf = {};
         append_chars(
             &buf, expr->var_name->len, (const uchar *)expr->var_name->text
         );
         append_chars(&buf, 1, u8"");
-        error_at_token(p, p->head - 1, "Unknown variable '%s'", buf.mem);
+        error_at_token(p, p->head - 1, u8"Unknown variable '%s'", buf.mem);
         free(buf.mem);
         return NULL;
     }
@@ -635,7 +643,7 @@ static UCLExpression *_Nullable unary(USE Parser p) {
 static UCLExpression *_Nullable typecast(USE Parser p) {
     UCLType *type = read_type(p);
     if (type == NULL) return NULL;
-    if (!consume(p, TOKEN_R_CURLY, "Expect '}' after cast type")) {
+    if (!consume(p, TOKEN_R_CURLY, u8"Expect '}' after cast type")) {
         return NULL;
     }
 
@@ -660,7 +668,7 @@ static UCLExpression *_Nullable index_(
     new_expr->index.array = e;
     if (!(new_expr->index.index = expression(p))) return NULL;
     new_expr->span.start = e->span.start;
-    if (!consume(p, TOKEN_R_SQUARE, "expect ']' after array index.")) {
+    if (!consume(p, TOKEN_R_SQUARE, u8"expect ']' after array index.")) {
         return NULL;
     }
     new_expr->span.end = current_span(p).end;
@@ -680,11 +688,13 @@ static UCLExpression *_Nullable call(USE Parser p, UCLExpression *_Nonnull e) {
         do {
             if (nargs == UINT8_MAX)
                 error_at_token(
-                    p, p->head - 1, "Too many arguments - maximum is 255."
+                    p, p->head - 1, u8"Too many arguments - maximum is 255."
                 );
             if (!(ARGS_BUF[nargs++] = expression(p))) return NULL;
         } while (advance_on(p, TOKEN_COMMA));
-        if (!consume(p, TOKEN_R_PAREN, "Expect ')' after function arguments."))
+        if (!consume(
+                p, TOKEN_R_PAREN, u8"Expect ')' after function arguments."
+            ))
             return NULL;
     }
     new_expr->func_call->nargs = nargs;
@@ -841,7 +851,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
     PrefixFn pref;
     if (!(pref = XPR_RULES[current(p).type].prefix)) {
         error_at_token(
-            p, p->head - 1, "Expect expression (t: %d).", (int)current(p).type
+            p, p->head - 1, u8"Expect expression (t: %d).", (int)current(p).type
         );
         return NULL;
     }
@@ -849,7 +859,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
     UCLExpression *a = pref(p);
     if (!(a)) return NULL;
     if (!typeck_expr(typeck_ctx(p), a)) {
-        error_at_token(p, p->head, "Type error");
+        error_at_token(p, p->head, u8"Type error");
         return NULL;
     }
 
@@ -858,7 +868,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
         a = infix(p, a);
         if (!(a)) return NULL;
         if (!typeck_expr(typeck_ctx(p), a)) {
-            error_at_token(p, p->head - 1, "Type error");
+            error_at_token(p, p->head - 1, u8"Type error");
             return NULL;
         }
     }
@@ -881,7 +891,7 @@ bool declare_variable(
     struct declaration *_Nullable old;
 
     if ((old = ht_set(scope->vars, *id, dec_data))) {
-        CharBuffer name = {}, type = {};
+        Utf8Buffer name = {}, type = {};
         write_type(old->type, &type);
         append_chars(&name, id->len, (const uchar *)id->text);
         append_chars(&name, 1, u8"");
@@ -889,7 +899,7 @@ bool declare_variable(
         error_at_token(
             p,
             p->head - 1,
-            "Redeclaration of %s (previously declared as %s on line %zd)",
+            u8"Redeclaration of %s (previously declared as %s on line %zd)",
             name.mem,
             type.mem,
             old->line
@@ -907,7 +917,7 @@ static Statement var_decl(USE Parser p, Placement plcmnt) {
     size_t start = p->head - 1;
     Statement stmt = {.tag = STMT_VAR_DEC};
     stmt.span = current_span(p);
-    if (!consume(p, TOKEN_IDENT, "Expect variable name")) {
+    if (!consume(p, TOKEN_IDENT, u8"Expect variable name")) {
         stmt.tag = STMT_UNPARSABLE;
         goto end;
     }
@@ -933,7 +943,7 @@ static Statement var_decl(USE Parser p, Placement plcmnt) {
         }
         if (type_known) {
             if (stmt.declaration.value->type != type) {
-                CharBuffer buf = {};
+                Utf8Buffer buf = {};
                 // don't use "%.*s" for size_t-specified size to avoid overflow
                 write_type(type, &buf);
                 append_chars(&buf, 31, u8" with an initial value of type ");
@@ -942,7 +952,7 @@ static Statement var_decl(USE Parser p, Placement plcmnt) {
                 // NULL terminate the message
                 append_chars(&buf, 1, u8"");
                 error_at_token(
-                    p, p->head - 1, "Type mismatch: declared a %s", buf.mem
+                    p, p->head - 1, u8"Type mismatch: declared a %s", buf.mem
                 );
                 free(buf.mem);
             }
@@ -969,14 +979,14 @@ static Statement var_decl(USE Parser p, Placement plcmnt) {
         error_at_token(
             p,
             p->head,
-            "Unable to resolve type of declaration, an explicit type and/or "
+            u8"Unable to resolve type of declaration, an explicit type and/or "
             "a value must be provided for %.*s",
             ident_printf_len(stmt.declaration.ident),
             stmt.declaration.ident->text
         );
     }
 
-    if (!consume(p, TOKEN_SEMICOLON, "Expect ';' after declaration")) {
+    if (!consume(p, TOKEN_SEMICOLON, u8"Expect ';' after declaration")) {
         stmt.tag = STMT_UNPARSABLE;
     }
 end:
@@ -1011,7 +1021,7 @@ static Statement block_stmt(USE Parser p) {
         error_at_token(
             p,
             p->head,
-            "Unclosed block (started on line %zu)",
+            u8"Unclosed block (started on line %zu)",
             p->tokens[start].line
         );
     }
@@ -1032,14 +1042,14 @@ static Statement cond_stmt(USE Parser p) {
         .tag = STMT_IF, .conditional = {}, .span = current_span(p)
     };
 
-    if (!consume(p, TOKEN_L_PAREN, "Expect '(' after 'if'")) {
+    if (!consume(p, TOKEN_L_PAREN, u8"Expect '(' after 'if'")) {
         stmt.tag = STMT_UNPARSABLE;
         goto end;
     }
 
     UCLExpression *cond = expression(p);
 
-    if (!cond || !consume(p, TOKEN_R_PAREN, "Expect ')' after condition")) {
+    if (!cond || !consume(p, TOKEN_R_PAREN, u8"Expect ')' after condition")) {
         stmt.tag = STMT_UNPARSABLE;
         goto end;
     }
@@ -1086,7 +1096,9 @@ static Statement expr_stmt(USE Parser p) {
     } else {
         stmt = (Statement){.tag = STMT_UNPARSABLE};
     }
-    if (!consume(p, TOKEN_SEMICOLON, "Expect ';' after expression statement")) {
+    if (!consume(
+            p, TOKEN_SEMICOLON, u8"Expect ';' after expression statement"
+        )) {
         stmt.tag = STMT_UNPARSABLE;
     }
     stmt.span.end = current_span(p).end;
@@ -1094,13 +1106,14 @@ static Statement expr_stmt(USE Parser p) {
 }
 
 static Statement while_stmt(USE Parser p, String *_Nullable label) {
-    const char *start =
+    const char8_t *start =
         p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
-    if (!consume(p, TOKEN_L_PAREN, "Expect '(' before loop condition"))
+    if (!consume(p, TOKEN_L_PAREN, u8"Expect '(' before loop condition"))
         goto err;
     UCLExpression *cond = expression(p);
     if (!cond) goto err;
-    if (!consume(p, TOKEN_R_PAREN, "Expect ')' after loop condition")) goto err;
+    if (!consume(p, TOKEN_R_PAREN, u8"Expect ')' after loop condition"))
+        goto err;
 
     Statement *body = ALLOCATE(p, Statement);
     *body = get_statement(p);
@@ -1125,29 +1138,29 @@ err:
 }
 
 static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
-    const char *start =
+    const char8_t *start =
         p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
-    if (!consume(p, TOKEN_L_PAREN, "Expect '(' before loop ")) goto err;
+    if (!consume(p, TOKEN_L_PAREN, u8"Expect '(' before loop ")) goto err;
     String iter_var = current(p).lexeme;
-    if (!consume(p, TOKEN_IDENT, "Expect iteration name")) goto err;
+    if (!consume(p, TOKEN_IDENT, u8"Expect iteration name")) goto err;
 
-    if (!consume(p, TOKEN_IN, "Expect 'in' after iteration name")) goto err;
+    if (!consume(p, TOKEN_IN, u8"Expect 'in' after iteration name")) goto err;
     advance(p);
     size_t iterable_start = p->head;
     UCLExpression *array = expression(p);
     if (!array) goto err;
-    if (!consume(p, TOKEN_R_PAREN, "Expect ')' after iterable ")) goto err;
+    if (!consume(p, TOKEN_R_PAREN, u8"Expect ')' after iterable ")) goto err;
 
     // type check here in order to be able to determine the type of the
     // iteration variable name
     if (array->type->tag != TYPE_ARRAY) {
-        CharBuffer b = {};
+        Utf8Buffer b = {};
         write_type(array->type, &b);
         append_chars(&b, 1, u8"");
         error_at_token(
             p,
             iterable_start,
-            "Foreach loops require arrays, but got a %s",
+            u8"Foreach loops require arrays, but got a %s",
             b.mem
         );
         free(b.mem);
@@ -1222,7 +1235,7 @@ Statement get_statement(USE Parser p) {
                     break;
                 } else {
                     error_at_token(
-                        p, p->head - 2, "Labels are only supported on loops."
+                        p, p->head - 2, u8"Labels are only supported on loops."
                     );
                 }
             } else {
@@ -1273,7 +1286,7 @@ void free_parser([[clang::release_handle("parser")]] Parser p) {
     free(p);
 }
 
-static void write_indent(CharBuffer *buf, size_t indent) {
+static void write_indent(Utf8Buffer *buf, size_t indent) {
     while (indent > 8) [[clang::unlikely]] {
         append_chars(buf, 16, u8"                ");
         indent -= 8;
@@ -1284,14 +1297,14 @@ static void write_indent(CharBuffer *buf, size_t indent) {
 static void dbg_expr_inner(
     USE const Parser p,
     const UCLExpression *_Nonnull expr,
-    CharBuffer *buf,
+    Utf8Buffer *buf,
     size_t indent
 ) {
     REQUIRE(expr->span.end > expr->span.start);
 
 #define FIXED(s) append_chars(buf, sizeof(s) - 1, u8##s)
-    const char *start = expr->span.start;
-    const char NODEREF *end = expr->span.end;
+    const char8_t *start = expr->span.start;
+    const char8_t NODEREF *end = expr->span.end;
     write_indent(buf, indent);
     FIXED("<\"");
     append_chars(buf, end - start, (const uchar *)start);
@@ -1396,7 +1409,7 @@ static void dbg_expr_inner(
 }
 
 void dbg_expr(USE const Parser p, const UCLExpression *_Nonnull expr) {
-    CharBuffer buf = {};
+    Utf8Buffer buf = {};
     dbg_expr_inner(p, expr, &buf, 0);
 
     size_t len = buf.size;
@@ -1419,15 +1432,15 @@ void dbg_expr(USE const Parser p, const UCLExpression *_Nonnull expr) {
 }
 
 void dbg_stmt_inner(
-    USE const Parser p, const Statement *stmt, CharBuffer *buf, size_t indent
+    USE const Parser p, const Statement *stmt, Utf8Buffer *buf, size_t indent
 ) {
     if (stmt->tag == STMT_END) return;
     if (stmt->tag == STMT_UNPARSABLE) return;
 
     REQUIRE(stmt->span.end > stmt->span.start);
 
-    const char *start = stmt->span.start;
-    const char *end = stmt->span.end;
+    const char8_t *start = stmt->span.start;
+    const char8_t *end = stmt->span.end;
 
     write_indent(buf, indent);
     FIXED("Statement <\"");
@@ -1578,7 +1591,7 @@ void dbg_stmt_inner(
 #undef FIXED
 
 void dbg_stmt(USE const Parser p, const Statement *_Nonnull stmt) {
-    CharBuffer buf = {};
+    Utf8Buffer buf = {};
     dbg_stmt_inner(p, stmt, &buf, 0);
 
     size_t len = buf.size;

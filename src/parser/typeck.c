@@ -61,7 +61,7 @@ size_t ucl_sizeof(UCLType *_Nonnull type) {
 
 static void write_type_err(const UCLType *_Nonnull t);
 
-void write_type(const UCLType *_Nonnull type, CharBuffer *buf) {
+void write_type(const UCLType *_Nonnull type, Utf8Buffer *buf) {
     switch (type->tag) {
         case TYPE_POINTER:
             if (type->pointee_type) {
@@ -111,7 +111,7 @@ void write_type(const UCLType *_Nonnull type, CharBuffer *buf) {
 }
 
 UCLType *_Nonnull pointer_to(TypeckCtx ctx, UCLType *_Nonnull type) {
-    CharBuffer b = {};
+    Utf8Buffer b = {};
     append_chars(&b, 1, u8"*");
     write_type(type, &b);
     UCLType *_Nullable t;
@@ -130,7 +130,7 @@ UCLType *_Nonnull pointer_to(TypeckCtx ctx, UCLType *_Nonnull type) {
 UCLType *_Nonnull array_of(
     TypeckCtx ctx, size_t len, UCLType *_Nonnull mem_type
 ) {
-    CharBuffer name = {};
+    Utf8Buffer name = {};
     write_type(mem_type, &name);
     char numbuf[MAX_SIZE_DIGITS + 3];
     size_t sz = sprintf(numbuf, "[%zu]", len);
@@ -158,7 +158,7 @@ static void write_type_err(const UCLType *_Nonnull t) {
     if (!TYPE_HL) TYPE_HL = select_color(stderr, "\x1b[32;4m");
     if (!HL_END) HL_END = select_color(stderr, "\x1b[m");
 
-    CharBuffer buf = (CharBuffer){};
+    Utf8Buffer buf = (Utf8Buffer){};
     write_type(t, &buf);
     if (*TYPE_HL) fputs(TYPE_HL, stderr);
     fwrite(buf.mem, 1, buf.size, stderr);
@@ -207,7 +207,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
                 );
                 return false;
             }
-            expr->type = ht_lookup(ctx.types, (String){2, "i8"});
+            expr->type = ht_lookup(ctx.types, (String){2, u8"i8"});
 
         case TOKEN_BIT_NOT:
             if (!ensure_numeric("bitwise not", expr->type, 0)) return false;
@@ -223,7 +223,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
         case TOKEN_UNSIGNED_BITCAST_8:
             if (!ensure_numeric("bitcast", inner_type, 0)) return false;
             if (!expr->type) {
-                expr->type = ht_lookup(ctx.types, (String){2, "i8"});
+                expr->type = ht_lookup(ctx.types, (String){2, u8"i8"});
             }
             return true;
 
@@ -231,7 +231,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
         case TOKEN_UNSIGNED_BITCAST_16:
             if (!ensure_numeric("bitcast", inner_type, 0)) return false;
             if (!expr->type) {
-                expr->type = ht_lookup(ctx.types, (String){3, "i16"});
+                expr->type = ht_lookup(ctx.types, (String){3, u8"i16"});
             }
             return true;
 
@@ -239,7 +239,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
         case TOKEN_UNSIGNED_BITCAST_32:
             if (!ensure_numeric("bitcast", inner_type, 0)) return false;
             if (!expr->type) {
-                expr->type = ht_lookup(ctx.types, (String){3, "i32"});
+                expr->type = ht_lookup(ctx.types, (String){3, u8"i32"});
             }
             return true;
 
@@ -247,7 +247,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
         case TOKEN_UNSIGNED_BITCAST_64:
             if (!ensure_numeric("bitcast", inner_type, 0)) return false;
             if (!expr->type) {
-                expr->type = ht_lookup(ctx.types, (String){3, "i64"});
+                expr->type = ht_lookup(ctx.types, (String){3, u8"i64"});
             }
             return true;
 
@@ -350,7 +350,7 @@ static bool typeck_bin(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
                 }
             }
 
-            expr->type = ht_lookup(ctx.types, (String){2, "i8"});
+            expr->type = ht_lookup(ctx.types, (String){2, u8"i8"});
             REQUIRE(expr->type);
             return true;
 
@@ -410,7 +410,7 @@ static bool typeck_bin(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
     }
 
 return_bool:
-    expr->type = ht_lookup(ctx.types, (String){2, "i8"});
+    expr->type = ht_lookup(ctx.types, (String){2, u8"i8"});
     REQUIRE(expr->type);
     return true;
 
@@ -467,6 +467,8 @@ bool typeck_expr(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
                     return false;
                 }
             }
+
+            REQUIRE(array->type != NULL);
             expr->type = array_of(ctx, array->size, array->type);
         }
 

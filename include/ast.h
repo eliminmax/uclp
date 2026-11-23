@@ -7,6 +7,7 @@
 #ifndef UCLP_AST
 #define UCLP_AST
 #include <stdint.h>
+#include <uchar.h>
 
 #include "lang/types.h"
 #include "sized_string.h"
@@ -17,8 +18,8 @@ typedef enum : uint8_t { STORE_STACK, STORE_STATIC } Placement;
 
 typedef struct {
     size_t line;
-    const char *_Nonnull start;
-    const char *_Nonnull end;
+    const char8_t *_Nonnull start;
+    const char8_t *_Nonnull end;
 } AstSpan;
 
 typedef struct expression {

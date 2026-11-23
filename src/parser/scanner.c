@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <uchar.h>
 
 #include "annotations.h"
 #include "mem/checked.h"
@@ -27,11 +28,11 @@ typedef enum : bool { SCAN_CONT = false, SCAN_STOP = true } ScanOp;
 
 struct scanner {
     size_t source_size;
-    const uchar *source [[clang::counted_by(source_size)]];
-    const uchar *start;
-    const uchar *head;
-    const uchar *line_start;
-    const uchar NODEREF *end;
+    const char8_t *_Nonnull source [[clang::counted_by(source_size)]];
+    const char8_t *_Nonnull start;
+    const char8_t *_Nonnull head;
+    const char8_t *_Nonnull line_start;
+    const char8_t NODEREF *_Nonnull end;
     size_t line;
     StringPool ident_pool;
 };
@@ -51,7 +52,7 @@ Scanner start_scanner(
 
 [[gnu::cold, gnu::format(__printf__, 4, 5)]]
 void error_at_span(
-    USE Scanner s, size_t line, AstSpan span, const char *fmt, ...
+    USE Scanner s, size_t line, AstSpan span, const char8_t *fmt, ...
 ) {
     REQUIRE(span.start < span.end);
     va_list fmt_args;
@@ -64,7 +65,7 @@ void error_at_span(
 }
 
 [[gnu::cold, gnu::format(__printf__, 2, 3)]]
-static void scan_error(USE Scanner s, const char *_Nonnull fmt, ...) {
+static void scan_error(USE Scanner s, const char8_t *_Nonnull fmt, ...) {
     REQUIRE(s->start < s->end);
     va_list fmt_args;
     va_start(fmt_args, fmt);
@@ -80,7 +81,7 @@ const uchar *_Nonnull get_position([[clang::use_handle("scanner")]] Scanner s) {
 }
 
 String get_source([[clang::use_handle("scanner")]] Scanner s) {
-    return (String){.len = s->source_size, .text = (char *)s->source};
+    return (String){.len = s->source_size, .text = s->source};
 }
 
 static int peek(USE Scanner s) {
@@ -120,7 +121,7 @@ static ScanOp skip_block_comment(USE Scanner s) {
     for (int chr = advance(s); chr != -1; chr = advance(s)) {
         if (chr == '*' && advance_on('/', s)) return SCAN_CONT;
     }
-    scan_error(s, "End of file in block comment");
+    scan_error(s, u8"End of file in block comment");
     return SCAN_STOP;
 }
 
@@ -155,7 +156,7 @@ static ScanOp skip_block_comment(USE Scanner s) {
 
 static String get_lexeme(USE Scanner s) {
     ptrdiff_t len = s->head - s->start;
-    return (String){.len = len, .text = (char *)s->start};
+    return (String){.len = len, .text = s->start};
 }
 
 // Don't use locale-sensitive <ctype.h> functions for checks that should not be
@@ -235,7 +236,7 @@ static ScanOp scan_escape_char(
     switch (chr = advance(s)) {
         case -1: goto eof;
         case '\n':
-            scan_error(s, "End of file in %s literal", literal_type);
+            scan_error(s, u8"End of file in %s literal", literal_type);
             return SCAN_STOP;
         case '\'':
         case '\"':
@@ -251,7 +252,7 @@ static ScanOp scan_escape_char(
                     s->start = esc_start;
                     scan_error(
                         s,
-                        "Expected hexadecimal digit in \\x escape, but got "
+                        u8"Expected hexadecimal digit in \\x escape, but got "
                         "'%s'",
                         esc_chr(chr).text
                     );
@@ -286,12 +287,14 @@ static ScanOp scan_escape_char(
             const uchar *real_start = s->start;
             s->start = esc_start;
             while (s->head < s->end && *s->head != end) advance(s);
-            scan_error(s, "Invalid escape sequence: '\\%s'", esc_chr(chr).text);
+            scan_error(
+                s, u8"Invalid escape sequence: '\\%s'", esc_chr(chr).text
+            );
             s->start = real_start;
             return SCAN_STOP;
     }
 eof:
-    scan_error(s, "End of file in %s literal", literal_type);
+    scan_error(s, u8"End of file in %s literal", literal_type);
     return SCAN_STOP;
 }
 
@@ -300,14 +303,14 @@ static ScanOp scan_string_literal(USE Scanner s) {
     while (!advance_on('"', s)) {
         switch (peek(s)) {
             case -1:
-                scan_error(s, "End of file in string literal");
+                scan_error(s, u8"End of file in string literal");
                 return SCAN_STOP;
             case '\\':
                 s->head++;
                 if (scan_escape_char("string", '"', s)) return SCAN_STOP;
                 break;
             case '\n':
-                scan_error(s, "End of line in string literal");
+                scan_error(s, u8"End of line in string literal");
                 return SCAN_STOP;
             case '\"':
                 UNREACHABLE(
@@ -322,16 +325,16 @@ static ScanOp scan_string_literal(USE Scanner s) {
 [[nodiscard]] static ScanOp scan_char_literal(USE Scanner s) {
     switch (peek(s)) {
         case -1:
-            scan_error(s, "End of file in character literal");
+            scan_error(s, u8"End of file in character literal");
             return SCAN_STOP;
 
         case '\'':
             s->head++;
             if (advance_on('\'', s)) {
-                scan_error(s, "''' is not a valid character literal");
+                scan_error(s, u8"''' is not a valid character literal");
                 return SCAN_STOP;
             }
-            scan_error(s, "Empty character literal");
+            scan_error(s, u8"Empty character literal");
             return SCAN_STOP;
 
         case '\\':
@@ -342,12 +345,12 @@ static ScanOp scan_string_literal(USE Scanner s) {
             }
             break;
         case '\n':
-            scan_error(s, "End of line in character literal");
+            scan_error(s, u8"End of line in character literal");
             return SCAN_STOP;
         default: s->head++;
     }
     if (!advance_on('\'', s)) {
-        scan_error(s, "Missing end of character literal");
+        scan_error(s, u8"Missing end of character literal");
         return SCAN_STOP;
     }
     return SCAN_CONT;
@@ -367,14 +370,14 @@ static enum token_type scan_size(
         if (advance_on('4', s)) return base + 3;
     }
     while (is_dec_digit(peek(s))) advance(s);
-    scan_error(s, "Invalid %s", kind);
+    scan_error(s, u8"Invalid %s", kind);
     return TOKEN_UNPARSEABLE;
 }
 
 static enum token_type scan_bin(USE Scanner s) {
     advance(s);
     if (!is_bin_digit(advance(s))) {
-        scan_error(s, "Expect at least 1 digit after prefix");
+        scan_error(s, u8"Expect at least 1 digit after prefix");
         return TOKEN_UNPARSEABLE;
     }
     while (true) {
@@ -392,7 +395,7 @@ static enum token_type scan_bin(USE Scanner s) {
 static enum token_type scan_oct(USE Scanner s) {
     advance(s);
     if (!is_oct_digit(advance(s))) {
-        scan_error(s, "Expect at least 1 digit after prefix");
+        scan_error(s, u8"Expect at least 1 digit after prefix");
         return TOKEN_UNPARSEABLE;
     }
     while (true) {
@@ -423,7 +426,7 @@ static enum token_type scan_dec(USE Scanner s) {
 static enum token_type scan_hex(USE Scanner s) {
     advance(s);
     if (!is_hex_digit(advance(s))) {
-        scan_error(s, "Expect at least 1 digit after prefix");
+        scan_error(s, u8"Expect at least 1 digit after prefix");
         return TOKEN_UNPARSEABLE;
     }
     while (true) {
@@ -454,24 +457,24 @@ static enum token_type finish_cast(enum token_type base, USE Scanner s) {
     enum token_type type = scan_size(base, "bit width", s);
     if (type == TOKEN_UNPARSEABLE) return type;
     if (!advance_on(']', s)) {
-        scan_error(s, "Missing end of size cast");
+        scan_error(s, u8"Missing end of size cast");
         return TOKEN_UNPARSEABLE;
     }
     return type;
 }
 
 static enum token_type scan_opaque(USE Scanner s) {
-    if (!advance_on('.', s)) scan_error(s, "Expect '.' in opaque type");
-    if (!is_dec_digit(peek(s))) scan_error(s, "Expect size in opaque type");
+    if (!advance_on('.', s)) scan_error(s, u8"Expect '.' in opaque type");
+    if (!is_dec_digit(peek(s))) scan_error(s, u8"Expect size in opaque type");
     s->head++;
     scan_numeric(s);
-    if (!advance_on('.', s)) scan_error(s, "Expect '.' in opaque type");
+    if (!advance_on('.', s)) scan_error(s, u8"Expect '.' in opaque type");
     return scan_size(TOKEN_OPAQUE_8, "alignment", s);
 }
 
 static void scan_syscall(USE Scanner s) {
-    if (!advance_on('.', s)) scan_error(s, "Expect '.' in syscall");
-    if (!is_ident_start(peek(s))) scan_error(s, "Expect syscall name");
+    if (!advance_on('.', s)) scan_error(s, u8"Expect '.' in syscall");
+    if (!is_ident_start(peek(s))) scan_error(s, u8"Expect syscall name");
     s->head++;
     while (is_ident_chr(peek(s))) s->head++;
 }
@@ -664,7 +667,7 @@ static enum token_type next_token_type(USE Scanner s) {
                 return scan_numeric(s);
             }
             scan_error(
-                s, "Unexpected character: '%s'", esc_chr(s->head[-1]).text
+                s, u8"Unexpected character: '%s'", esc_chr(s->head[-1]).text
             );
             return TOKEN_UNPARSEABLE;
     }

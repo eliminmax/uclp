@@ -98,8 +98,9 @@ String *intern(StringPool pool, const String s) {
             String *dest =
                 group_alloc(pool->allocs, sizeof(String), alignof(String));
             dest->len = s.len;
-            dest->text = group_alloc(pool->allocs, s.len, 1);
-            memcpy(dest->text, s.text, s.len);
+            char8_t *text = group_alloc(pool->allocs, s.len, 1);
+            memcpy(text, s.text, s.len);
+            dest->text = text;
 
             pool->interned[i].hash = hash;
             pool->interned[i].str = dest;

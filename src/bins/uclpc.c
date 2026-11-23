@@ -37,8 +37,8 @@ static String read_source(const char *path) {
             ssize_t read_count;
             size_t remaining = file_size;
             s.len = file_size;
-            char *_Nonnull source = checked_malloc(file_size);
-            char *_Nonnull head = source;
+            char8_t *_Nonnull source = checked_malloc(file_size);
+            char8_t *_Nonnull head = source;
             while ((read_count = read(fd, head, remaining)) != 0) {
                 if (read_count < 0) [[clang::unlikely]]
                     goto read_error;
@@ -54,7 +54,7 @@ static String read_source(const char *path) {
         case EOVERFLOW: {
             ssize_t read_count;
             uchar *read_buf = checked_malloc(BUF_SIZE);
-            CharBuffer buf = (CharBuffer){};
+            Utf8Buffer buf = (Utf8Buffer){};
             while ((read_count = read(fd, read_buf, BUF_SIZE)) != 0) {
                 if (read_count < 0) [[clang::unlikely]] { goto read_error; }
                 append_chars(&buf, read_count, read_buf);

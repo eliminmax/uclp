@@ -50,7 +50,6 @@ void ht_clear(struct hash_table *table, HTEntryCleanupFn callback) {
     for (size_t i = 0; i < table->capacity; ++i) {
         if (table->entries[i].status) {
             if (callback) callback(table->entries[i].data);
-            free(table->entries[i].id.text);
             table->entries[i].status = false;
         }
     }
@@ -100,7 +99,7 @@ static void ht_extend_cap(struct hash_table *_Nonnull table) {
 }
 
 void *_Nullable ht_set(
-    struct hash_table *_Nonnull table, const String id, void *_Nonnull data
+    struct hash_table *_Nonnull table, String id, void *_Nonnull data
 ) {
     size_t index = hash_index(hash_string(id), table->capacity);
     struct ht_entry *entry;
@@ -137,6 +136,6 @@ void *_Nullable ht_set(
 
     entry->status = HT_ENTRY_OCCUPIED;
     entry->data = data;
-    entry->id = STRING_DUP(id);
+    entry->id = id;
     return NULL;
 }

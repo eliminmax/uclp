@@ -5,18 +5,17 @@
  */
 #include <stdarg.h>
 #include <stddef.h>
-
-#include "typenames.h"
+#include <uchar.h>
 
 // print an error message, highlighting the source of the error
 [[gnu::cold, gnu::format(__printf__, 6, 0)]]
 void ucl_verror(
     size_t line,
-    const uchar *_Nonnull source,
+    const char8_t *_Nonnull source,
     size_t len,
-    const uchar *_Nonnull start,
-    const uchar *_Nonnull end,
-    const char *_Nonnull fmt,
+    const char8_t *_Nonnull start,
+    const char8_t *_Nonnull end,
+    const char8_t *_Nonnull fmt,
     va_list fmt_args
 );
 
@@ -24,11 +23,11 @@ void ucl_verror(
 [[gnu::cold, gnu::format(__printf__, 6, 7)]]
 inline void ucl_error(
     size_t line,
-    const uchar *_Nonnull source,
+    const char8_t *_Nonnull source,
     size_t len,
-    const uchar *_Nonnull start,
-    const uchar *_Nonnull end,
-    const char *_Nonnull fmt,
+    const char8_t *_Nonnull start,
+    const char8_t *_Nonnull end,
+    const char8_t *_Nonnull fmt,
     ...
 ) {
     va_list fmt_args;

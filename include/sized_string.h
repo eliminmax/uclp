@@ -6,17 +6,19 @@
 
 #ifndef SIZED_STRING_H
 #define SIZED_STRING_H
+
 #include <stddef.h>
+#include <uchar.h>
 
 #include "mem/dynarray.h"
 
 typedef struct {
     size_t len;
-    char *text [[gnu::nonstring, clang::counted_by(len)]];
+    const char8_t *text [[gnu::nonstring, clang::counted_by(len)]];
 } String;
 
-inline String as_string(const CharBuffer b) {
-    return (String){.len = b.size, .text = (char *)b.mem};
+inline String as_string(const Utf8Buffer b) {
+    return (String){.len = b.size, .text = b.mem};
 }
 
 #endif /* SIZED_STRING_H */

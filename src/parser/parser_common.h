@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+#include <uchar.h>
+
 #include "parser.h" // IWYU pragma: export
 #include "scanner.h"
 #include "string_manager.h"
@@ -41,10 +43,11 @@ struct parser {
     bool panicking;
 };
 
+[[gnu::cold, gnu::format(__printf__, 4, 5)]]
 void error_at_span(
     [[clang::use_handle("scanner")]] const Scanner s,
     size_t line,
     AstSpan span,
-    const char *fmt,
+    const char8_t *_Nonnull fmt,
     ...
 );

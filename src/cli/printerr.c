@@ -6,6 +6,7 @@
 #include "printerr.h"
 
 #include <stdarg.h>
+#include <uchar.h>
 
 #include "annotations.h"
 #include "colorize.h"
@@ -15,11 +16,11 @@
 
 void ucl_verror(
     size_t line,
-    const uchar *_Nonnull source,
+    const char8_t *_Nonnull source,
     size_t source_size,
-    const uchar *_Nonnull start,
-    const uchar *_Nonnull end,
-    const char *_Nonnull fmt,
+    const char8_t *_Nonnull start,
+    const char8_t *_Nonnull end,
+    const char8_t *_Nonnull fmt,
     va_list fmt_args
 ) {
     const uchar NODEREF *const _Nonnull source_end = &source[source_size];
@@ -42,7 +43,7 @@ void ucl_verror(
     ptrdiff_t suffix_len = line_end - end;
 
     if (*ERR_HL) fputs(ERR_HL, stderr);
-    vfprintf(stderr, fmt, fmt_args);
+    vfprintf(stderr, (const char *)fmt, fmt_args);
     if (*HL_END) fputs(HL_END, stderr);
 
     if (span_size > MAX_ERR_TOKEN_SIZE || prefix_len > MAX_ERR_TOKEN_SIZE ||
@@ -63,10 +64,10 @@ void ucl_verror(
 
 extern inline void ucl_error(
     size_t,
-    const uchar *_Nonnull,
+    const char8_t *_Nonnull,
     size_t,
-    const uchar *_Nonnull,
-    const uchar *_Nonnull,
-    const char *_Nonnull,
+    const char8_t *_Nonnull,
+    const char8_t *_Nonnull,
+    const char8_t *_Nonnull,
     ...
 );
