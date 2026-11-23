@@ -31,12 +31,12 @@ struct parser {
     struct {
         size_t count;
         size_t cap;
-        void **ptrs;
+        void *_Nonnull *_Nullable ptrs;
     } build_allocs;
-    struct var_scope *current_vars;
+    struct var_scope *_Nullable current_vars;
     size_t ntokens;
     size_t token_cap;
     size_t head;
-    Token *tokens [[clang::counted_by(ntokens)]];
+    Token *_Nullable tokens [[clang::counted_by(ntokens)]];
     bool panicking;
 };
