@@ -41,6 +41,7 @@ struct parser {
     size_t head;
     Token *_Nullable tokens [[clang::counted_by(ntokens)]];
     bool panicking;
+    bool had_error;
 };
 
 [[gnu::cold, gnu::format(__printf__, 4, 5)]]

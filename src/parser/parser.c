@@ -67,6 +67,7 @@ static void error_at_token(
     REQUIRE(index < p->ntokens);
     if (p->panicking) return;
     p->panicking = true;
+    p->had_error = true;
     Token t = p->tokens[index];
 
     if (t.type == TOKEN_UNPARSEABLE) return;
@@ -985,29 +986,30 @@ end:
     return stmt;
 }
 
-static Statement block_stmt(USE Parser p) {
-    push_scope(p);
+static bool read_block(USE Parser p, struct block *_Nonnull b) {
+    size_t start = p->head;
     size_t cap = 8;
     size_t count = 0;
     size_t alloc_index = p->build_allocs.count;
-    size_t start = p->head;
+    bool ok = true;
     tracked_alloc(p, sizeof(Statement[8]));
-#define BODY (p->build_allocs.ptrs[alloc_index])
 
+#define STMTS (p->build_allocs.ptrs[alloc_index])
+#define STMT(i) ((Statement *)STMTS)[(i)]
     TokenType ty;
 
+    push_scope(p);
     while ((ty = peek(p).type), ty != TOKEN_R_CURLY && ty != TOKEN_EOF) {
         if (cap <= count) {
-            BODY = checked_reallocarray(
-                BODY, new_capacity(cap), sizeof(Statement)
-            );
+            cap = new_capacity(cap);
+            STMTS = checked_reallocarray(STMTS, cap, sizeof(Statement));
         }
 
-        ((Statement *)BODY)[count++] = get_statement(p);
+        if ((STMT(count++) = get_statement(p)).tag == STMT_UNPARSABLE) {
+            ok = false;
+        }
     }
-
     pop_scope(p);
-
     if (!advance_on(p, TOKEN_R_CURLY)) {
         error_at_token(
             p,
@@ -1015,17 +1017,23 @@ static Statement block_stmt(USE Parser p) {
             u8"Unclosed block (started on line %zu)",
             p->tokens[start].line
         );
+        ok = false;
     }
+    b->size = count;
+    b->statements = STMTS;
+    return ok;
+#undef STMTS
+}
+
+static Statement block_stmt(USE Parser p) {
     struct block *block = ALLOCATE(p, struct block);
-    block->size = count;
-    block->statements = BODY;
-    Statement stmt = {
-        .tag = STMT_BLOCK,
-        .block = block,
-        .span = current_span(p),
-    };
-    return stmt;
-#undef BODY
+    if (read_block(p, block)) {
+        return (Statement){
+            .tag = STMT_BLOCK, .block = block, .span = current_span(p)
+        };
+    } else {
+        return (Statement){.tag = STMT_UNPARSABLE, .span = current_span(p)};
+    }
 }
 
 static Statement cond_stmt(USE Parser p) {
