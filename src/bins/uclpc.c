@@ -67,7 +67,7 @@ static String read_source(const char *path) {
         [[clang::unlikely]] default: {
             fprintf(
                 stderr,
-                "Unexpected error when checking size of `%s`: %s\n",
+                "Unexpected error when checking size of %s: %s\n",
                 path ? path : "stdin",
                 strerror(err)
             );
@@ -81,8 +81,8 @@ read_error:
     err = errno;
     fprintf(
         stderr,
-        "Failed to read source code from `%s`: %s\n",
-        path,
+        "Failed to read source code from %s: %s\n",
+        path ? path : "stdin",
         strerror(err)
     );
     exit(2);
