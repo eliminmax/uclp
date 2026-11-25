@@ -80,7 +80,19 @@ static void dbg_expr_inner(
             FIXED(")");
             break;
         }
-        case XPR_FUNC_CALL: TODO();
+        case XPR_FUNC_CALL: {
+            FIXED("Call `");
+            append_chars(buf, end - start, (const uchar *)start);
+            FIXED("`(\n");
+            dbg_expr_inner(p, expr->func_call->callee, buf, indent + 1);
+            for (unsigned i = 0; i < expr->func_call->nargs; i++) {
+                FIXED(",\n");
+                write_indent(buf, indent);
+                dbg_expr_inner(p, &expr->func_call->args[i], buf, indent + 1);
+            }
+            FIXED(")");
+            break;
+        }
         case XPR_GROUP: {
             FIXED("Group (\n");
             dbg_expr_inner(p, expr->grouped, buf, indent + 1);
