@@ -171,14 +171,22 @@ struct function_call {
 };
 
 struct function_arg {
-    String name;
+    String *_Nonnull name;
     UCLType *_Nonnull type;
 };
 
 // A function declaration
 struct function_decl {
-    TU_ENUM(tag, uint8_t, FUNC_DEF, FUNC_INTERNAL, FUNC_DYNAMIC);
-    String name;
+    TU_ENUM(
+        tag,
+        uint8_t,
+        FUNC_DEFINITION,
+        FUNC_DECLARATION,
+        FUNC_INTERNAL,
+        FUNC_DYNAMIC
+    );
+    String *_Nonnull name;
+    UCLType *_Nullable return_type;
     uint8_t nargs;
 
     union {
@@ -189,7 +197,7 @@ struct function_decl {
             String *_Nonnull dlopen_name;
         } dynamic;
     };
-    struct function_arg *_Nonnull args [[clang::counted_by(nargs)]];
+    struct function_arg *_Nullable args [[clang::counted_by(nargs)]];
 };
 
 #endif /* UCLP_AST */
