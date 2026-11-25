@@ -36,6 +36,7 @@ struct parser {
         void *_Nonnull *_Nullable ptrs;
     } build_allocs;
     struct var_scope *_Nullable current_vars;
+    UCLType *_Nullable current_return_type;
     size_t ntokens;
     size_t token_cap;
     size_t head;

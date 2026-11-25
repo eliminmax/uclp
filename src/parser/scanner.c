@@ -566,6 +566,7 @@ static enum token_type scan_word(USE Scanner s) {
                 return scan_opaque(s);
             }
             break;
+        case 'r': return check_keyword(1, 5, "eturn", TOKEN_RETURN, s);
         case 's':
             if (s->head - s->start == 3 && memcmp(s->start, "sys", 3) == 0) {
                 scan_syscall(s);

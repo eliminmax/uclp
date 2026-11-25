@@ -524,7 +524,7 @@ static bool typeck_cond(const UCLExpression *expr) {
     return true;
 }
 
-bool typeck_stmt(Parser, Statement *_Nonnull stmt) {
+bool typeck_stmt(Parser p, Statement *_Nonnull stmt) {
     switch (stmt->tag) {
         case STMT_UNPARSABLE: return false;
 
@@ -535,11 +535,38 @@ bool typeck_stmt(Parser, Statement *_Nonnull stmt) {
         case STMT_WHILE: return typeck_cond(stmt->while_loop.cond);
         // currently type checked within parser to properly infer variable type
         case STMT_FOREACH: return true;
-        case STMT_RETURN: TODO();
+        case STMT_RETURN: {
+            if (p->current_return_type) {
+                if (!stmt->return_value) {
+                    fputs(
+                        "Error: empty return statement - should return a ",
+                        stderr
+                    );
+                    write_type_err(p->current_return_type);
+                    fputs(".\n", stderr);
+                    return false;
+                } else if (stmt->return_value->type != p->current_return_type) {
+                    fputs("Error: returning a ", stderr);
+                    write_type_err(stmt->return_value->type);
+                    fputs(" where a ", stderr);
+                    write_type_err(p->current_return_type);
+                    fputs(" is required.\n", stderr);
+                    return false;
+                }
+            } else if (stmt->return_value) {
+                fputs(
+                    "Error: returning a value from a function that returns no "
+                    "value.\n",
+                    stderr
+                );
+                return false;
+            }
+            return true;
+        }
         case STMT_EXPR: assert(stmt->expr->type != NULL); return true;
         case STMT_BREAK: TODO();
         case STMT_VAR_DEC: assert(stmt->declaration.type != NULL); return true;
-        case STMT_FUN_DEC:
+        case STMT_FUN_DEC: return true;
         case STMT_EXTERN_VAR: TODO();
         case STMT_EXTERN_FUN: TODO();
         case STMT_SYSCALL: TODO();

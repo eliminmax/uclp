@@ -1210,19 +1210,11 @@ static Statement func_decl_stmt(USE Parser p) {
     }
 
     decl->nargs = 0;
-    struct function_arg *args = NULL;
+    decl->args = NULL;
 
     decl->return_type = NULL;
     if (!advance_on(p, TOKEN_R_PAREN)) {
         do {
-            // NOTE TO SELF:
-            //
-            // when coming back to this, implement the following:
-            // 1. ensure decl->nargs < 255
-            // 2. read type
-            // 3. read ident
-            // 4. save to ARG_BUF[decl->nargs++];
-
             if (decl->nargs == UINT8_MAX) [[clang::unlikely]] {
                 error_at_token(
                     p, p->head - 1, u8"Too many arguments (maximum is 255)"
@@ -1236,13 +1228,15 @@ static Statement func_decl_stmt(USE Parser p) {
                 goto err;
             }
             String *name = intern(p->idents, current(p).lexeme);
-            ARG_BUF[decl->nargs++] =
+            ARG_BUF[decl->nargs] =
                 (struct function_arg){.name = name, .type = type};
+            decl->nargs++;
 
         } while (advance_on(p, TOKEN_COMMA));
 
-        args = tracked_alloc(p, sizeof(struct function_arg) * decl->nargs);
-        memcpy(args, ARG_BUF, sizeof(struct function_arg) * decl->nargs);
+        decl->args =
+            tracked_alloc(p, sizeof(struct function_arg) * decl->nargs);
+        memcpy(decl->args, ARG_BUF, sizeof(struct function_arg) * decl->nargs);
 
         if (!consume(p, TOKEN_R_PAREN, u8"Expect ')' after function args"))
             [[clang::unlikely]] {
@@ -1258,15 +1252,17 @@ static Statement func_decl_stmt(USE Parser p) {
 
     if (advance_on(p, TOKEN_L_CURLY)) {
         push_scope(p);
+        UCLType *old_type = p->current_return_type;
+        p->current_return_type = decl->return_type;
         for (unsigned i = 0; i < decl->nargs; i++) {
             declare_variable(p, decl->args[i].name, decl->args[i].type);
         }
         struct block *block = ALLOCATE(p, struct block);
-        if (!read_block(p, block)) [[clang::unlikely]] { goto err; }
+        bool block_ok = read_block(p, block);
+        p->current_return_type = old_type;
         pop_scope(p);
+        if (!block_ok) [[clang::unlikely]] { goto err; }
     }
-
-    decl->args = args;
 
     return (Statement){
         .tag = STMT_FUN_DEC,
@@ -1313,6 +1309,32 @@ Statement get_statement(USE Parser p) {
         case TOKEN_WHILE: s = while_stmt(p, NULL); break;
         case TOKEN_FOREACH: s = foreach_stmt(p, NULL); break;
         case TOKEN_FUNC: s = func_decl_stmt(p); break;
+        case TOKEN_RETURN: {
+            size_t next = p->head;
+            if (advance_on(p, TOKEN_SEMICOLON)) {
+                s.return_value = NULL;
+            } else {
+                UCLExpression *e = expression(p);
+                if (!e) {
+                    error_at_token(
+                        p, next, u8"Expect ';' or expression after 'return'"
+                    );
+                    break;
+                }
+                s.return_value = e;
+                if (!consume(
+                        p,
+                        TOKEN_SEMICOLON,
+                        u8"Expect ';' after returned expression"
+                    )) {
+                    break;
+                }
+            }
+            s.tag = STMT_RETURN;
+            s.span.start = p->tokens[next - 1].lexeme.text;
+            s.span.end = current_span(p).end;
+            break;
+        }
         case TOKEN_IDENT:
             String *_Nonnull label =
                 intern(p->idents, p->tokens[p->head - 1].lexeme);
