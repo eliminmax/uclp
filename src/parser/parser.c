@@ -60,12 +60,6 @@ static void *_Nonnull tracked_alloc(USE Parser p, size_t sz) {
     return expr;
 }
 
-[[gnu::always_inline, gnu::artificial]] static inline TypeckCtx typeck_ctx(
-    USE Parser p
-) {
-    return (TypeckCtx){.ag = p->ag, .types = p->types};
-}
-
 [[gnu::cold, gnu::format(__printf__, 3, 4)]]
 static void error_at_token(
     USE Parser p, size_t index, const char8_t *fmt, ...
@@ -548,9 +542,8 @@ static UCLExpression *_Nonnull literal(USE Parser p) {
         case TOKEN_STR: {
             String lexeme = current(p).lexeme;
             size_t len = lexeme.len - 2;
-            expr->type = array_of(
-                typeck_ctx(p), len, ht_lookup(p->types, (String){2, u8"i8"})
-            );
+            expr->type =
+                array_of(p, len, ht_lookup(p->types, (String){2, u8"i8"}));
             expr->literal.tag = LIT_STR;
             expr->literal.string = (String){len, &lexeme.text[1]};
             return expr;
@@ -856,7 +849,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
 
     UCLExpression *a = pref(p);
     if (!(a)) return NULL;
-    if (!typeck_expr(typeck_ctx(p), a)) {
+    if (!typeck_expr(p, a)) {
         error_at_token(p, p->head, u8"Type error");
         return NULL;
     }
@@ -865,7 +858,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
         InfixFn infix = XPR_RULES[advance(p).type].infix;
         a = infix(p, a);
         if (!(a)) return NULL;
-        if (!typeck_expr(typeck_ctx(p), a)) {
+        if (!typeck_expr(p, a)) {
             error_at_token(p, p->head - 1, u8"Type error");
             return NULL;
         }
@@ -1255,7 +1248,7 @@ Statement get_statement(USE Parser p) {
             group_claim(p->ag, p->build_allocs.ptrs[--p->build_allocs.count]);
         }
 
-        typeck_stmt(typeck_ctx(p), &s);
+        typeck_stmt(p, &s);
     }
 
     return s;

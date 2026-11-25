@@ -10,6 +10,7 @@
 #include "ast.h"
 #include "lang/types.h"
 #include "mem/dynarray.h"
+#include "parser.h"
 #include "table.h"
 
 Alignment ucl_alignof(const UCLType *_Nonnull type);
@@ -29,16 +30,9 @@ inline bool is_numeric(const UCLType *_Nonnull type) {
     }
 }
 
-typedef struct {
-    HashTable types;
-    AllocGroup ag;
-} TypeckCtx;
+UCLType *_Nonnull array_of(Parser, size_t len, UCLType *_Nonnull mem_type);
 
-UCLType *_Nonnull array_of(
-    TypeckCtx ctx, size_t len, UCLType *_Nonnull mem_type
-);
-
-bool typeck_expr(TypeckCtx ctx, UCLExpression *_Nonnull expr);
-bool typeck_stmt(TypeckCtx ctx, Statement *_Nonnull stmt);
+bool typeck_expr(Parser, UCLExpression *_Nonnull);
+bool typeck_stmt(Parser, Statement *_Nonnull);
 
 #endif

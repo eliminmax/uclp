@@ -15,14 +15,15 @@
 #include "lang/types.h"
 #include "mem/checked.h"
 #include "mem/dynarray.h"
+#include "parser_common.h"
 #include "printerr.h"
 #include "safety.h"
 #include "table.h"
 #include "todo.h"
 
-typedef UCLType *_Nullable (*UnaryResolver)(TypeckCtx, UCLExpression *_Nonnull);
+typedef UCLType *_Nullable (*UnaryResolver)(Parser, UCLExpression *_Nonnull);
 typedef UCLType *_Nullable (*BinaryResolver)(
-    TypeckCtx, UCLExpression *_Nonnull, UCLExpression *_Nonnull
+    Parser, UCLExpression *_Nonnull, UCLExpression *_Nonnull
 );
 
 // Approximation of digits in SIZE_MAX, adapted from chux's StackOverflow answer
@@ -110,33 +111,31 @@ void write_type(const UCLType *_Nonnull type, Utf8Buffer *buf) {
     }
 }
 
-UCLType *_Nonnull pointer_to(TypeckCtx ctx, UCLType *_Nonnull type) {
+UCLType *_Nonnull pointer_to(Parser p, UCLType *_Nonnull type) {
     Utf8Buffer b = {};
     append_chars(&b, 1, u8"*");
     write_type(type, &b);
     UCLType *_Nullable t;
-    if ((t = ht_lookup(ctx.types, as_string(b)))) {
+    if ((t = ht_lookup(p->types, as_string(b)))) {
     } else {
         t = checked_malloc(sizeof(UCLType));
         t->tag = TYPE_POINTER;
         t->pointee_type = type;
-        ht_set(ctx.types, as_string(b), t);
-        group_claim(ctx.ag, t);
+        ht_set(p->types, as_string(b), t);
+        group_claim(p->ag, t);
     }
     free(b.mem);
     return t;
 }
 
-UCLType *_Nonnull array_of(
-    TypeckCtx ctx, size_t len, UCLType *_Nonnull mem_type
-) {
+UCLType *_Nonnull array_of(Parser p, size_t len, UCLType *_Nonnull mem_type) {
     Utf8Buffer name = {};
     write_type(mem_type, &name);
     char numbuf[MAX_SIZE_DIGITS + 3];
     size_t sz = sprintf(numbuf, "[%zu]", len);
     append_chars(&name, sz, (uchar *)numbuf);
     String key = as_string(name);
-    UCLType *type = ht_lookup(ctx.types, key);
+    UCLType *type = ht_lookup(p->types, key);
     if (type) {
         free(name.mem);
     } else {
@@ -144,9 +143,9 @@ UCLType *_Nonnull array_of(
         type->tag = TYPE_ARRAY;
         type->array.len = len;
         type->array.member_type = mem_type;
-        ht_set(ctx.types, key, type);
-        group_claim(ctx.ag, name.mem);
-        group_claim(ctx.ag, type);
+        ht_set(p->types, key, type);
+        group_claim(p->ag, name.mem);
+        group_claim(p->ag, type);
     }
     return type;
 }
@@ -183,7 +182,7 @@ static bool ensure_numeric(
     return false;
 }
 
-static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
+static bool typeck_unary(Parser p, UCLExpression *_Nonnull expr) {
     REQUIRE(expr->tag == XPR_UNARY);
     struct unary_expression *unary = &expr->unary;
     REQUIRE(unary->operand->type != NULL);
@@ -194,7 +193,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
                 "Warning: '.&' syntax is deprecated - use plain '&'.\n", stderr
             );
             [[fallthrough]];
-        case TOKEN_BIT_AND: return expr->type = pointer_to(ctx, inner_type);
+        case TOKEN_BIT_AND: return expr->type = pointer_to(p, inner_type);
 
         case TOKEN_LOGICAL_NOT:
             if (!is_numeric(inner_type) && inner_type->tag != TYPE_POINTER)
@@ -207,7 +206,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
                 );
                 return false;
             }
-            expr->type = ht_lookup(ctx.types, (String){2, u8"i8"});
+            expr->type = ht_lookup(p->types, (String){2, u8"i8"});
 
         case TOKEN_BIT_NOT:
             if (!ensure_numeric("bitwise not", expr->type, 0)) return false;
@@ -223,7 +222,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
         case TOKEN_UNSIGNED_BITCAST_8:
             if (!ensure_numeric("bitcast", inner_type, 0)) return false;
             if (!expr->type) {
-                expr->type = ht_lookup(ctx.types, (String){2, u8"i8"});
+                expr->type = ht_lookup(p->types, (String){2, u8"i8"});
             }
             return true;
 
@@ -231,7 +230,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
         case TOKEN_UNSIGNED_BITCAST_16:
             if (!ensure_numeric("bitcast", inner_type, 0)) return false;
             if (!expr->type) {
-                expr->type = ht_lookup(ctx.types, (String){3, u8"i16"});
+                expr->type = ht_lookup(p->types, (String){3, u8"i16"});
             }
             return true;
 
@@ -239,7 +238,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
         case TOKEN_UNSIGNED_BITCAST_32:
             if (!ensure_numeric("bitcast", inner_type, 0)) return false;
             if (!expr->type) {
-                expr->type = ht_lookup(ctx.types, (String){3, u8"i32"});
+                expr->type = ht_lookup(p->types, (String){3, u8"i32"});
             }
             return true;
 
@@ -247,7 +246,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
         case TOKEN_UNSIGNED_BITCAST_64:
             if (!ensure_numeric("bitcast", inner_type, 0)) return false;
             if (!expr->type) {
-                expr->type = ht_lookup(ctx.types, (String){3, u8"i64"});
+                expr->type = ht_lookup(p->types, (String){3, u8"i64"});
             }
             return true;
 
@@ -280,7 +279,7 @@ static bool typeck_unary(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
     }
 }
 
-static bool typeck_bin(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
+static bool typeck_bin(Parser p, UCLExpression *_Nonnull expr) {
     REQUIRE(expr->tag == XPR_BINARY);
     REQUIRE(expr->binary.lhs->type != NULL);
     REQUIRE(expr->binary.rhs->type != NULL);
@@ -350,7 +349,7 @@ static bool typeck_bin(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
                 }
             }
 
-            expr->type = ht_lookup(ctx.types, (String){2, u8"i8"});
+            expr->type = ht_lookup(p->types, (String){2, u8"i8"});
             REQUIRE(expr->type);
             return true;
 
@@ -410,7 +409,7 @@ static bool typeck_bin(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
     }
 
 return_bool:
-    expr->type = ht_lookup(ctx.types, (String){2, u8"i8"});
+    expr->type = ht_lookup(p->types, (String){2, u8"i8"});
     REQUIRE(expr->type);
     return true;
 
@@ -426,13 +425,13 @@ mismatch:
     return false;
 }
 
-bool typeck_expr(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
+bool typeck_expr(Parser p, UCLExpression *_Nonnull expr) {
     switch (expr->tag) {
         case XPR_VAR: // handled by type_of_binding in parser
             [[fallthrough]];
         case XPR_LITERAL: REQUIRE(expr->type != NULL); return true;
-        case XPR_UNARY: return typeck_unary(ctx, expr);
-        case XPR_BINARY: return typeck_bin(ctx, expr);
+        case XPR_UNARY: return typeck_unary(p, expr);
+        case XPR_BINARY: return typeck_bin(p, expr);
         case XPR_FUNC_CALL: TODO();
         case XPR_GROUP:
             REQUIRE(expr->grouped->type != NULL);
@@ -441,8 +440,7 @@ bool typeck_expr(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
         case XPR_TYPECAST: {
             REQUIRE(expr->type != NULL);
 
-            // TODO: Check cast compatibility
-            return true;
+            TODO("Check cast compatibility");
         }
         case XPR_ARRAY: {
             auto array = expr->array;
@@ -469,7 +467,7 @@ bool typeck_expr(TypeckCtx ctx, UCLExpression *_Nonnull expr) {
             }
 
             REQUIRE(array->type != NULL);
-            expr->type = array_of(ctx, array->size, array->type);
+            expr->type = array_of(p, array->size, array->type);
         }
 
         case XPR_ASSIGN:
@@ -526,7 +524,7 @@ static bool typeck_cond(const UCLExpression *expr) {
     return true;
 }
 
-bool typeck_stmt(TypeckCtx, Statement *_Nonnull stmt) {
+bool typeck_stmt(Parser, Statement *_Nonnull stmt) {
     switch (stmt->tag) {
         case STMT_UNPARSABLE: return false;
 
@@ -541,7 +539,7 @@ bool typeck_stmt(TypeckCtx, Statement *_Nonnull stmt) {
         case STMT_EXPR: assert(stmt->expr->type != NULL); return true;
         case STMT_BREAK: TODO();
         case STMT_VAR_DEC: assert(stmt->declaration.type != NULL); return true;
-        case STMT_FUN_DEC: TODO();
+        case STMT_FUN_DEC:
         case STMT_EXTERN_VAR: TODO();
         case STMT_EXTERN_FUN: TODO();
         case STMT_SYSCALL: TODO();
