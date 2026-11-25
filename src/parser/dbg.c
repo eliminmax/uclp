@@ -174,7 +174,7 @@ void dbg_expr(USE const Parser p, const UCLExpression *_Nonnull expr) {
     free(buf.mem);
 }
 
-void dbg_stmt_inner(
+static void dbg_stmt_inner(
     USE const Parser p, const Statement *stmt, Utf8Buffer *buf, size_t indent
 ) {
     if (stmt->tag == STMT_END) return;
