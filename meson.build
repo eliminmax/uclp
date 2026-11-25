@@ -21,7 +21,10 @@ hashtable = ['src/hashtable/hash.c', 'src/hashtable/table.c']
 
 string_pool = ['src/util/string_pool.c']
 
-parser = ['src/parser/scanner.c', 'src/parser/parser.c', 'src/parser/typeck.c']
+parser = [ 'src/parser/scanner.c',
+           'src/parser/parser.c',
+           'src/parser/typeck.c',
+           'src/parser/dbg.c' ]
 
 cli = ['src/cli/colorize.c', 'src/cli/printerr.c']
 
