@@ -31,7 +31,7 @@ void ucl_verror(
     const uchar *line_end = (const uchar *)end;
 
     while (line_start > source && line_start[-1] != '\n') line_start--;
-    while (line_end + 1 < source_end && line_end[1] != '\n') line_end++;
+    while (line_end < source_end && *line_end != '\n') line_end++;
 
     static const char *ERR_HL, *HL_END;
     // bold; red; underlined
