@@ -1255,13 +1255,18 @@ static Statement func_decl_stmt(USE Parser p) {
         UCLType *old_type = p->current_return_type;
         p->current_return_type = decl->return_type;
         for (unsigned i = 0; i < decl->nargs; i++) {
-            declare_variable(p, decl->args[i].name, decl->args[i].type);
+            if (!declare_variable(p, decl->args[i].name, decl->args[i].type)) {
+                pop_scope(p);
+                goto err;
+            }
         }
-        struct block *block = ALLOCATE(p, struct block);
+        struct block *block = &decl->body;
         bool block_ok = read_block(p, block);
         p->current_return_type = old_type;
         pop_scope(p);
         if (!block_ok) [[clang::unlikely]] { goto err; }
+    } else if (!consume(p, TOKEN_SEMICOLON, u8"Expect ';' or function body")) {
+        goto err;
     }
 
     return (Statement){
@@ -1314,6 +1319,7 @@ Statement get_statement(USE Parser p) {
             if (advance_on(p, TOKEN_SEMICOLON)) {
                 s.return_value = NULL;
             } else {
+                advance(p);
                 UCLExpression *e = expression(p);
                 if (!e) {
                     error_at_token(

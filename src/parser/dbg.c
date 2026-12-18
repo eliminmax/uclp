@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-only
  */
 
+#include <inttypes.h>
 #include <stddef.h>
 #include <unistd.h>
 
@@ -13,7 +14,6 @@
 #include "safety.h"
 #include "todo.h"
 #include "typeck.h"
-#include "typenames.h"
 
 #define USE [[clang::use_handle("parser")]]
 
@@ -25,6 +25,12 @@ static void write_indent(Utf8Buffer *buf, size_t indent) {
     if (indent) append_chars(buf, indent * 2, u8"                ");
 }
 
+static void dbg_stmt_inner(
+    USE const Parser p, const Statement *stmt, Utf8Buffer *buf, size_t indent
+);
+
+#define FIXED(s) append_chars(buf, sizeof(s) - 1, u8##s)
+
 static void dbg_expr_inner(
     USE const Parser p,
     const UCLExpression *_Nonnull expr,
@@ -32,35 +38,32 @@ static void dbg_expr_inner(
     size_t indent
 ) {
     REQUIRE(expr->span.end > expr->span.start);
-
-#define FIXED(s) append_chars(buf, sizeof(s) - 1, u8##s)
     const char8_t *start = expr->span.start;
     const char8_t NODEREF *end = expr->span.end;
     write_indent(buf, indent);
     FIXED("<\"");
-    append_chars(buf, end - start, (const uchar *)start);
+    append_chars(buf, end - start, (const char8_t *)start);
     FIXED("\"> (");
     write_type(expr->type, buf);
     FIXED("):\n");
     write_indent(buf, indent);
-    FIXED(" | ");
 
     switch (expr->tag) {
         case XPR_LITERAL:
             FIXED("Literal ");
             write_type(expr->type, buf);
             FIXED(" `");
-            append_chars(buf, end - start, (const uchar *)start);
+            append_chars(buf, end - start, (const char8_t *)start);
             FIXED("`");
             break;
         case XPR_VAR:
             FIXED("Variable `");
-            append_chars(buf, end - start, (const uchar *)start);
+            append_chars(buf, end - start, (const char8_t *)start);
             FIXED("`");
             break;
         case XPR_UNARY: {
             FIXED("Unary `");
-            append_chars(buf, end - start, (const uchar *)start);
+            append_chars(buf, end - start, (const char8_t *)start);
             FIXED("`(\n");
             dbg_expr_inner(p, expr->unary.operand, buf, indent + 1);
             FIXED("\n");
@@ -70,7 +73,7 @@ static void dbg_expr_inner(
         }
         case XPR_BINARY: {
             FIXED("Binary `");
-            append_chars(buf, end - start, (const uchar *)start);
+            append_chars(buf, end - start, (const char8_t *)start);
             FIXED("`(\n");
             dbg_expr_inner(p, expr->binary.lhs, buf, indent + 1);
             FIXED(",\n");
@@ -82,7 +85,7 @@ static void dbg_expr_inner(
         }
         case XPR_FUNC_CALL: {
             FIXED("Call `");
-            append_chars(buf, end - start, (const uchar *)start);
+            append_chars(buf, end - start, (const char8_t *)start);
             FIXED("`(\n");
             dbg_expr_inner(p, expr->func_call->callee, buf, indent + 1);
             for (unsigned i = 0; i < expr->func_call->nargs; i++) {
@@ -127,7 +130,7 @@ static void dbg_expr_inner(
                 FIXED("Assign(\n");
             } else {
                 FIXED("Compound Assign <");
-                append_chars(buf, end - start, (const uchar *)start);
+                append_chars(buf, end - start, (const char8_t *)start);
                 FIXED(">(\n");
             }
             dbg_expr_inner(p, expr->assign.place, buf, indent + 1);
@@ -151,14 +154,81 @@ static void dbg_expr_inner(
     }
 }
 
+static void dbg_func(
+    USE const Parser p,
+    const struct function_decl *dec,
+    Utf8Buffer *buf,
+    size_t indent
+) {
+    switch (dec->tag) {
+        case FUNC_DEFINITION: {
+            FIXED("Function Definition:\n");
+            break;
+        }
+        case FUNC_DECLARATION: {
+            FIXED("Function Declaration:\n");
+            break;
+        }
+        case FUNC_INTERNAL: {
+            FIXED("Internal Function:\n");
+            break;
+        }
+        case FUNC_DYNAMIC: {
+            FIXED("Dynamically-Linked Function:\n");
+            break;
+        }
+    }
+    if (dec->return_type) {
+        write_indent(buf, indent + 1);
+        FIXED("Returns: ");
+        write_type(dec->return_type, buf);
+        FIXED("\n");
+    }
+
+    write_indent(buf, indent + 1);
+    FIXED("Arg count: ");
+    char8_t argc_buf[5];
+    int nargs = sprintf((char *)argc_buf, "%" PRIu8 "\n", dec->nargs);
+    append_chars(buf, nargs, argc_buf);
+
+    write_indent(buf, indent + 1);
+    if (dec->nargs) {
+        FIXED("Args:\n");
+        for (unsigned i = 0; i < dec->nargs; i++) {
+            auto arg = &dec->args[i];
+            write_indent(buf, indent + 2);
+            append_chars(buf, arg->name->len, arg->name->text);
+            FIXED(": ");
+            write_type(arg->type, buf);
+            FIXED(",\n");
+        }
+        write_indent(buf, indent + 1);
+    }
+    if (dec->tag == FUNC_DEFINITION) {
+        write_indent(buf, indent + 1);
+        FIXED("Body:\n");
+        for (size_t i = 0; i < dec->body.size; i++) {
+            dbg_stmt_inner(p, &dec->body.statements[i], buf, indent + 2);
+        }
+    } else if (dec->tag == FUNC_DYNAMIC) {
+        auto dynamic = dec->dynamic;
+        write_indent(buf, indent + 1);
+        FIXED("Loaded from symbol \"");
+        append_chars(buf, dynamic.symbol->len, dynamic.symbol->text);
+        FIXED("\" in shared object \"");
+        append_chars(buf, dynamic.dlopen_name->len, dynamic.dlopen_name->text);
+        FIXED("\"");
+    }
+}
+
 void dbg_expr(USE const Parser p, const UCLExpression *_Nonnull expr) {
     Utf8Buffer buf = {};
     dbg_expr_inner(p, expr, &buf, 0);
 
     size_t len = buf.size;
-    uchar *c = buf.mem;
+    char8_t *c = buf.mem;
 
-    NODEREF uchar *end = buf.mem + buf.size;
+    NODEREF char8_t *end = buf.mem + buf.size;
 
     while (c < end) {
         auto w = write(STDERR_FILENO, c, len);
@@ -187,15 +257,16 @@ static void dbg_stmt_inner(
 
     write_indent(buf, indent);
     FIXED("Statement <\"");
-    append_chars(buf, end - start, (const uchar *)start);
+    append_chars(buf, end - start, (const char8_t *)start);
     FIXED("\">:\n");
+    indent++;
     write_indent(buf, indent);
 
     switch (stmt->tag) {
         case STMT_UNPARSABLE: FIXED("UNPARSABLE\n"); break;
 
         case STMT_BLOCK: {
-            FIXED("Block: {\n");
+            FIXED("Block:\n");
             auto block = stmt->block;
             for (size_t i = 0; i < block->size; i++) {
                 dbg_stmt_inner(p, &block->statements[i], buf, indent + 1);
@@ -228,7 +299,9 @@ static void dbg_stmt_inner(
                 write_indent(buf, indent + 1);
                 FIXED("Label: ");
                 append_chars(
-                    buf, _while->label->len, (const uchar *)_while->label->text
+                    buf,
+                    _while->label->len,
+                    (const char8_t *)_while->label->text
                 );
                 FIXED("\n");
             }
@@ -248,7 +321,7 @@ static void dbg_stmt_inner(
                 append_chars(
                     buf,
                     foreach->label->len,
-                    (const uchar *)foreach->label->text
+                    (const char8_t *)foreach->label->text
                 );
                 FIXED("\n");
             }
@@ -257,7 +330,7 @@ static void dbg_stmt_inner(
             append_chars(
                 buf,
                 foreach->iter_var.len,
-                (const uchar *)foreach->iter_var.text
+                (const char8_t *)foreach->iter_var.text
             );
             FIXED("\"\n");
             write_indent(buf, indent + 1);
@@ -273,11 +346,10 @@ static void dbg_stmt_inner(
         case STMT_RETURN: {
             UCLExpression *_Nullable ret = stmt->return_value;
             if (ret) {
-                FIXED("Return `");
+                FIXED("Return:\n");
                 dbg_expr_inner(p, ret, buf, indent + 1);
-                FIXED("`\n");
             } else {
-                FIXED("Return\n");
+                FIXED("Return");
             }
             break;
         }
@@ -292,7 +364,7 @@ static void dbg_stmt_inner(
             String *label = stmt->break_label;
             if (label) {
                 FIXED("Break \"");
-                append_chars(buf, label->len, (const uchar *)label->text);
+                append_chars(buf, label->len, (const char8_t *)label->text);
                 FIXED("\"\n");
             } else {
                 FIXED("Break\n");
@@ -307,7 +379,9 @@ static void dbg_stmt_inner(
                 case STORE_STATIC: FIXED("[static] ");
             }
 
-            append_chars(buf, dec->ident->len, (const uchar *)dec->ident->text);
+            append_chars(
+                buf, dec->ident->len, (const char8_t *)dec->ident->text
+            );
 
             if (dec->type) {
                 FIXED(": [");
@@ -323,7 +397,7 @@ static void dbg_stmt_inner(
             break;
         }
 
-        case STMT_FUN_DEC: TODO();
+        case STMT_FUN_DEC: dbg_func(p, stmt->fun_dec, buf, indent); break;
         case STMT_EXTERN_VAR: TODO();
         case STMT_EXTERN_FUN: TODO();
         case STMT_SYSCALL: TODO();
@@ -338,9 +412,9 @@ void dbg_stmt(USE const Parser p, const Statement *_Nonnull stmt) {
     dbg_stmt_inner(p, stmt, &buf, 0);
 
     size_t len = buf.size;
-    uchar *c = buf.mem;
+    char8_t *c = buf.mem;
 
-    NODEREF uchar *end = buf.mem + buf.size;
+    NODEREF char8_t *end = buf.mem + buf.size;
 
     while (c < end) {
         auto w = write(STDERR_FILENO, c, len);
