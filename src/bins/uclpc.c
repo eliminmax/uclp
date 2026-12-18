@@ -20,10 +20,10 @@
 
 #define BUF_SIZE 0x4000
 
-static String read_source(const char *path) {
+static Utf8Buffer read_source(const char *path) {
     int fd = path ? open(path, O_RDONLY) : STDIN_FILENO;
     int err;
-    String s = (String){0, NULL};
+    Utf8Buffer buf = {};
     if (fd < 0) goto read_error;
 
     errno = 0;
@@ -36,7 +36,6 @@ static String read_source(const char *path) {
         [[clang::likely]] case 0: {
             ssize_t read_count;
             size_t remaining = file_size;
-            s.len = file_size;
             char8_t *_Nonnull source = checked_malloc(file_size);
             char8_t *_Nonnull head = source;
             while ((read_count = read(fd, head, remaining)) != 0) {
@@ -45,7 +44,8 @@ static String read_source(const char *path) {
                 head += read_count;
                 remaining -= read_count;
             }
-            s.text = source;
+            buf.mem = source;
+            buf.capacity = buf.size = file_size;
             break;
         }
         case EBADF: UNREACHABLE("fd was just opened");
@@ -54,13 +54,10 @@ static String read_source(const char *path) {
         case EOVERFLOW: {
             ssize_t read_count;
             uchar *read_buf = checked_malloc(BUF_SIZE);
-            Utf8Buffer buf = (Utf8Buffer){};
             while ((read_count = read(fd, read_buf, BUF_SIZE)) != 0) {
                 if (read_count < 0) [[clang::unlikely]] { goto read_error; }
                 append_chars(&buf, read_count, read_buf);
             }
-            s.len = buf.size;
-            s.text = checked_realloc(buf.mem, buf.size);
             free(read_buf);
             break;
         }
@@ -75,7 +72,7 @@ static String read_source(const char *path) {
         }
     }
     close(fd);
-    return s;
+    return buf;
 
 read_error:
     err = errno;
@@ -109,7 +106,7 @@ void debug_print_token(Token TOK) {
 
 int main(int argc, char *argv[]) {
     const char *path = NULL;
-    String source;
+    Utf8Buffer source;
     switch (argc) {
         case 2: path = argv[1];
         case 0:
@@ -117,9 +114,12 @@ int main(int argc, char *argv[]) {
         default: fprintf(stderr, "Usage: %s [filename]\n", argv[0]); return 1;
     }
 
-    Parser p = parser(source);
+    Parser p = parser(as_string(source));
     Statement s = {.tag = STMT_UNPARSABLE};
 
     while ((s = get_statement(p)).tag != STMT_END) { dbg_stmt(p, &s); }
+
+    free_parser(p);
+    free(source.mem);
     return 0;
 }
