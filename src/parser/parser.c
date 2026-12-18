@@ -1370,12 +1370,18 @@ Statement get_statement(USE Parser p) {
         }
         resync(p);
     } else {
+        if (!typeck_stmt(p, &s)) {
+            s.tag = STMT_UNPARSABLE;
+            while (p->build_allocs.count > ba_ct) {
+                free(p->build_allocs.ptrs[--p->build_allocs.count]);
+            }
+            return s;
+        }
         assert(s.tag != STMT_UNPARSABLE);
         while (p->build_allocs.count > ba_ct) {
             group_claim(p->ag, p->build_allocs.ptrs[--p->build_allocs.count]);
         }
 
-        typeck_stmt(p, &s);
     }
 
     return s;
