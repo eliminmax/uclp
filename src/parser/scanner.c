@@ -471,13 +471,6 @@ static enum token_type scan_opaque(USE Scanner s) {
     return scan_size(TOKEN_OPAQUE_8, "alignment", s);
 }
 
-static void scan_syscall(USE Scanner s) {
-    if (!advance_on('.', s)) scan_error(s, u8"Expect '.' in syscall");
-    if (!is_ident_start(peek(s))) scan_error(s, u8"Expect syscall name");
-    s->head++;
-    while (is_ident_chr(peek(s))) s->head++;
-}
-
 static enum token_type signed_op(USE Scanner s) {
     if (++s->head == s->end) [[clang::unlikely]] { return TOKEN_UNPARSEABLE; }
 
@@ -567,11 +560,14 @@ static enum token_type scan_word(USE Scanner s) {
             break;
         case 'r': return check_keyword(1, 5, "eturn", TOKEN_RETURN, s);
         case 's':
-            if (s->head - s->start == 3 && memcmp(s->start, "sys", 3) == 0) {
-                scan_syscall(s);
-                return TOKEN_SYS;
+            if ((s->head - s->start) > 1) {
+                switch (s->start[1]) {
+                    case 'a':
+                        return check_keyword(2, 5, "tatic", TOKEN_STATIC, s);
+                    case 'y': return check_keyword(2, 1, "s", TOKEN_SYS, s);
+                }
             }
-            return check_keyword(1, 5, "tatic", TOKEN_STATIC, s);
+            break;
         case 'w': return check_keyword(1, 4, "hile", TOKEN_WHILE, s);
     }
     return TOKEN_IDENT;

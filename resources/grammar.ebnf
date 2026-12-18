@@ -103,7 +103,7 @@ return type = [ "->", sp, TYPE ] ;
 
 dynamic prefix = "dynamic", sp, "[", sp, string literal, sp, "]", sp ;
 extern name = [ "#", sp, string literal, sp ];
-syscall = "sys.", identifier, params, sp;
+syscall = "sys", sp, ".", sp, identifier, sp, params, sp;
 
 extern variable = dynamic prefix, let ident, extern name, ":", sp, TYPE ;
 extern function = dynamic prefix, func ident, extern name, params, ";" ;
