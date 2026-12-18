@@ -3,7 +3,6 @@
  *
  * SPDX-License-Identifier: GPL-3.0-only
  */
-
 #include "typeck.h"
 
 #include <limits.h>
@@ -11,7 +10,6 @@
 #include <stdio.h>
 
 #include "ast.h"
-#include "colorize.h"
 #include "lang/types.h"
 #include "mem/checked.h"
 #include "mem/dynarray.h"
@@ -60,7 +58,8 @@ size_t ucl_sizeof(UCLType *_Nonnull type) {
     }
 }
 
-static void write_type_err(const UCLType *_Nonnull t);
+[[gnu::malloc,
+  nodiscard]] static char8_t *_Nonnull ucl_typename(const UCLType *_Nonnull t);
 
 void write_type(const UCLType *_Nonnull type, Utf8Buffer *buf) {
     switch (type->tag) {
@@ -150,35 +149,27 @@ UCLType *_Nonnull array_of(Parser p, size_t len, UCLType *_Nonnull mem_type) {
     return type;
 }
 
-[[gnu::cold]]
-static void write_type_err(const UCLType *_Nonnull t) {
-    static const char *TYPE_HL, *HL_END;
-    // green; underlined
-    if (!TYPE_HL) TYPE_HL = select_color(stderr, "\x1b[32;4m");
-    if (!HL_END) HL_END = select_color(stderr, "\x1b[m");
-
+[[gnu::cold,
+  nodiscard]] static char8_t *_Nonnull ucl_typename(const UCLType *_Nonnull t) {
     Utf8Buffer buf = (Utf8Buffer){};
     write_type(t, &buf);
-    if (*TYPE_HL) fputs(TYPE_HL, stderr);
-    fwrite(buf.mem, 1, buf.size, stderr);
-    if (*HL_END) fputs(HL_END, stderr);
-    free(buf.mem);
+    append_chars(&buf, 1, u8"");
+    return buf.mem;
 }
 
 extern inline bool is_numeric(const UCLType *_Nonnull);
 
 static bool ensure_numeric(
-    const char *op, const UCLType *_Nonnull t, size_t line
+    Parser p, AstSpan span, const char *op, const UCLType *_Nonnull t
 ) {
     if (is_numeric(t)) [[clang::likely]] { return true; }
-    fprintf(
-        stderr,
-        "Error [line %zu]: %s requires a numeric operand, but got ",
-        line,
-        op
+    auto buf = ucl_typename(t);
+
+    error_at_span(
+        p->scanner, span, u8"%s requires a numeric operand, not a %s", op, buf
     );
-    write_type_err(t);
-    fputs(".\n", stderr);
+
+    free(buf);
     return false;
 }
 
@@ -187,40 +178,48 @@ static bool typeck_unary(Parser p, UCLExpression *_Nonnull expr) {
     struct unary_expression *unary = &expr->unary;
     REQUIRE(unary->operand->type != NULL);
     UCLType *_Nonnull inner_type = unary->operand->type;
+    AstSpan span = expr->span;
     switch (unary->op) {
         case TOKEN_REF:
-            fputs(
-                "Warning: '.&' syntax is deprecated - use plain '&'.\n", stderr
+            error_at_span(
+                p->scanner,
+                span,
+                u8"'.&' syntax is deprecated - use plain '&'.\n"
             );
+
             [[fallthrough]];
         case TOKEN_BIT_AND: return expr->type = pointer_to(p, inner_type);
 
         case TOKEN_LOGICAL_NOT:
             if (!is_numeric(inner_type) && inner_type->tag != TYPE_POINTER)
                 [[clang::unlikely]] {
-                fputs("Error: logical can't be perfomed on ", stderr);
-                write_type_err(inner_type);
-                fputs(
-                    ". (Supported types are integer types and pointers).\n",
-                    stderr
+                char8_t *name = ucl_typename(inner_type);
+                error_at_span(
+                    p->scanner,
+                    span,
+                    u8"logical not can't be perfomed on a %s",
+                    name
                 );
+                free(name);
                 return false;
             }
             expr->type = ht_lookup(p->types, (String){2, u8"i8"});
 
         case TOKEN_BIT_NOT:
-            if (!ensure_numeric("bitwise not", expr->type, 0)) return false;
+            if (!ensure_numeric(p, span, "bitwise not", expr->type))
+                return false;
             expr->type = inner_type;
             return true;
 
         case TOKEN_MINUS:
-            if (!ensure_numeric("unary negation", inner_type, 0)) return false;
+            if (!ensure_numeric(p, span, "unary negation", inner_type))
+                return false;
             expr->type = inner_type;
             return true;
 
         case TOKEN_SIGNED_BITCAST_8:
         case TOKEN_UNSIGNED_BITCAST_8:
-            if (!ensure_numeric("bitcast", inner_type, 0)) return false;
+            if (!ensure_numeric(p, span, "bitcast", inner_type)) return false;
             if (!expr->type) {
                 expr->type = ht_lookup(p->types, (String){2, u8"i8"});
             }
@@ -228,7 +227,7 @@ static bool typeck_unary(Parser p, UCLExpression *_Nonnull expr) {
 
         case TOKEN_SIGNED_BITCAST_16:
         case TOKEN_UNSIGNED_BITCAST_16:
-            if (!ensure_numeric("bitcast", inner_type, 0)) return false;
+            if (!ensure_numeric(p, span, "bitcast", inner_type)) return false;
             if (!expr->type) {
                 expr->type = ht_lookup(p->types, (String){3, u8"i16"});
             }
@@ -236,7 +235,7 @@ static bool typeck_unary(Parser p, UCLExpression *_Nonnull expr) {
 
         case TOKEN_SIGNED_BITCAST_32:
         case TOKEN_UNSIGNED_BITCAST_32:
-            if (!ensure_numeric("bitcast", inner_type, 0)) return false;
+            if (!ensure_numeric(p, span, "bitcast", inner_type)) return false;
             if (!expr->type) {
                 expr->type = ht_lookup(p->types, (String){3, u8"i32"});
             }
@@ -244,15 +243,17 @@ static bool typeck_unary(Parser p, UCLExpression *_Nonnull expr) {
 
         case TOKEN_SIGNED_BITCAST_64:
         case TOKEN_UNSIGNED_BITCAST_64:
-            if (!ensure_numeric("bitcast", inner_type, 0)) return false;
+            if (!ensure_numeric(p, span, "bitcast", inner_type)) return false;
             if (!expr->type) {
                 expr->type = ht_lookup(p->types, (String){3, u8"i64"});
             }
             return true;
 
         case TOKEN_DEREF:
-            fputs(
-                "Warning: '.*' syntax is deprecated - use plain '*'.\n", stderr
+            error_at_span(
+                p->scanner,
+                span,
+                u8"'.*' syntax is deprecated - use plain '*'.\n"
             );
             [[fallthrough]];
         case TOKEN_MUL: {
@@ -261,15 +262,22 @@ static bool typeck_unary(Parser p, UCLExpression *_Nonnull expr) {
                     expr->type = inner_type->pointee_type;
                     return true;
                 } else {
-                    fputs(
-                        "Error: can't dereference dynamic pointer.\n", stderr
+                    error_at_span(
+                        p->scanner,
+                        span,
+                        u8"can't dereference dynamic pointer.\n"
                     );
                     return false;
                 }
             } else {
-                fputs("Error: can't dereference non-pointer type ", stderr);
-                write_type_err(inner_type);
-                fputs(".\n", stderr);
+                char8_t *type_name = ucl_typename(inner_type);
+                error_at_span(
+                    p->scanner,
+                    span,
+                    u8"can't dereference non-pointer type %s",
+                    type_name
+                );
+                free(type_name);
                 return false;
             }
         }
@@ -302,9 +310,15 @@ static bool typeck_bin(Parser p, UCLExpression *_Nonnull expr) {
         case TOKEN_SIGNED_DIV:
         case TOKEN_SIGNED_MOD:
             if (!is_numeric(lhs)) [[clang::unlikely]] {
-                fputs("Can't perform arithmetic on ", stderr);
-                write_type_err(lhs);
-                fputs(".\n", stderr);
+                char8_t *type_name = ucl_typename(lhs);
+                error_at_span(
+                    p->scanner,
+                    expr->span,
+                    u8"Can't perform arithmetic on %s",
+                    type_name
+                );
+
+                free(type_name);
                 return false;
             }
             if (lhs != rhs) [[clang::unlikely]] { goto mismatch; }
@@ -323,9 +337,14 @@ static bool typeck_bin(Parser p, UCLExpression *_Nonnull expr) {
                     goto return_bool;
 
                 [[clang::unlikely]] default:
-                    fputs("Equality checks not supported for ", stderr);
-                    write_type_err(lhs);
-                    fputs(".\n", stderr);
+                    char8_t *type_name = ucl_typename(lhs);
+                    error_at_span(
+                        p->scanner,
+                        expr->span,
+                        u8"Equality checks not supported for %s",
+                        type_name
+                    );
+                    free(type_name);
                     return false;
             }
 
@@ -340,11 +359,18 @@ static bool typeck_bin(Parser p, UCLExpression *_Nonnull expr) {
             if (lhs != rhs) {
                 if (lhs->tag != TYPE_POINTER || rhs->tag != TYPE_POINTER)
                     [[clang::unlikely]] {
-                    fputs(
-                        "Can only order 2 integers of the same size or 2 "
-                        "pointers.",
-                        stderr
+                    char8_t *lhs_name = ucl_typename(lhs);
+                    char8_t *rhs_name = ucl_typename(rhs);
+                    error_at_span(
+                        p->scanner,
+                        expr->span,
+                        u8"Can only order 2 integers of the same size or 2 "
+                        u8"pointers, not a %s and a %s",
+                        lhs_name,
+                        rhs_name
                     );
+                    free(lhs_name);
+                    free(rhs_name);
                     return false;
                 }
             }
@@ -360,15 +386,25 @@ static bool typeck_bin(Parser p, UCLExpression *_Nonnull expr) {
                     expr->type = rhs;
                     return true;
                 } else {
-                    fputs("Can't use ", stderr);
-                    write_type_err(rhs);
-                    fputs(" as a boolean value.\n", stderr);
+                    char8_t *rhs_name = ucl_typename(rhs);
+                    error_at_span(
+                        p->scanner,
+                        expr->span,
+                        u8"Can't use %s as a boolean value",
+                        rhs_name
+                    );
+                    free(rhs_name);
                     return false;
                 }
             } else {
-                fputs("Can't use ", stderr);
-                write_type_err(lhs);
-                fputs(" as a boolean value.\n", stderr);
+                char8_t *lhs_name = ucl_typename(lhs);
+                error_at_span(
+                    p->scanner,
+                    expr->span,
+                    u8"Can't use %s as a boolean value",
+                    lhs_name
+                );
+                free(lhs_name);
                 return false;
             }
         }
@@ -378,9 +414,14 @@ static bool typeck_bin(Parser p, UCLExpression *_Nonnull expr) {
         case TOKEN_BIT_OR:
         case TOKEN_BIT_XOR:
             if (!is_numeric(lhs)) {
-                fputs("Can't perform bitwise operations on ", stderr);
-                write_type_err(lhs);
-                fputs(".\n", stderr);
+                char8_t *lhs_name = ucl_typename(lhs);
+                error_at_span(
+                    p->scanner,
+                    expr->span,
+                    u8"Can't perform bitwise operations on %s",
+                    lhs_name
+                );
+                free(lhs_name);
                 return false;
             }
             if (lhs != rhs) [[clang::unlikely]] { goto mismatch; }
@@ -391,15 +432,25 @@ static bool typeck_bin(Parser p, UCLExpression *_Nonnull expr) {
         case TOKEN_SHR_ARITH:
         case TOKEN_SHL:
             if (!is_numeric(lhs)) {
-                fputs("Can't perform bit shift operations on ", stderr);
-                write_type_err(lhs);
-                fputs(".\n", stderr);
+                char8_t *lhs_name = ucl_typename(lhs);
+                error_at_span(
+                    p->scanner,
+                    expr->span,
+                    u8"Can't perform bit shift operations on %s",
+                    lhs_name
+                );
+                free(lhs_name);
                 return false;
             }
             if (!is_numeric(rhs)) {
-                fputs("Shift amount must be a number, not ", stderr);
-                write_type_err(rhs);
-                fputs(".\n", stderr);
+                char8_t *rhs_name = ucl_typename(rhs);
+                error_at_span(
+                    p->scanner,
+                    expr->span,
+                    u8"Shift amount must be a number, not %s",
+                    rhs_name
+                );
+                free(rhs_name);
                 return false;
             }
             expr->type = lhs;
@@ -414,14 +465,18 @@ return_bool:
     return true;
 
 mismatch:
-    fputs(
-        "Operator requires LHS and RHS to have the same type, but LHS is ",
-        stderr
+    auto lhs_buf = ucl_typename(lhs);
+    auto rhs_buf = ucl_typename(rhs);
+    error_at_span(
+        p->scanner,
+        expr->span,
+        u8"Operator requires LHS and RHS to have the same type, but LHS is %s "
+        u8"and RHS is %s",
+        lhs_buf,
+        rhs_buf
     );
-    write_type_err(lhs);
-    fputs(", and RHS is ", stderr);
-    write_type_err(rhs);
-    fputs(".\n", stderr);
+    free(lhs_buf);
+    free(rhs_buf);
     return false;
 }
 
@@ -447,21 +502,33 @@ bool typeck_expr(Parser p, UCLExpression *_Nonnull expr) {
             REQUIRE(array->size > 0);
 
             if (array->type && array->vals[0]->type != array->type) {
-                fputs("Error: array declared as ", stderr);
-                write_type_err(array->type);
-                fputs(" contains ", stderr);
-                write_type_err(array->vals[0]->type);
-                fputs(".\n", stderr);
+                char8_t *arr_type = ucl_typename(array->type);
+                char8_t *contained_type = ucl_typename(array->vals[0]->type);
+                error_at_span(
+                    p->scanner,
+                    expr->span,
+                    u8"array declared as %s contains %s",
+                    arr_type,
+                    contained_type
+                );
+                free(arr_type);
+                free(contained_type);
                 return false;
             }
 
             for (size_t i = 0; i < array->size; i++) {
                 if (i && array->vals[i]->type != array->vals[0]->type) {
-                    fputs("Error: array contains both ", stderr);
-                    write_type_err(array->vals[0]->type);
-                    fputs(" and ", stderr);
-                    write_type_err(array->vals[i]->type);
-                    fputs(".\n", stderr);
+                    char8_t *type_a = ucl_typename(array->vals[0]->type);
+                    char8_t *type_b = ucl_typename(array->vals[i]->type);
+                    error_at_span(
+                        p->scanner,
+                        expr->span,
+                        u8"array contains both %s and %s",
+                        type_a,
+                        type_b
+                    );
+                    free(type_a);
+                    free(type_b);
                     return false;
                 }
             }
@@ -479,9 +546,14 @@ bool typeck_expr(Parser p, UCLExpression *_Nonnull expr) {
             auto index = expr->index;
             // TYPE
             if (!is_numeric(index.index->type)) {
-                fputs("Error: can't use non-numeric type ", stderr);
-                write_type_err(index.index->type);
-                fputs("to index an array.\n", stderr);
+                char8_t *index_type = ucl_typename(index.index->type);
+                error_at_span(
+                    p->scanner,
+                    expr->span,
+                    u8"can't use non-numeric type %s to index an array",
+                    index_type
+                );
+                free(index_type);
                 return false;
             }
 
@@ -489,8 +561,11 @@ bool typeck_expr(Parser p, UCLExpression *_Nonnull expr) {
             switch (index.array->type->tag) {
                 case TYPE_POINTER:
                     if (!(expr->type = index.array->type->pointee_type)) {
-                        fputs(
-                            "Error: can't index a dynamic pointer.\n", stderr
+                        error_at_span(
+                            p->scanner,
+                            expr->span,
+
+                            u8"can't index a dynamic pointer"
                         );
                         return false;
                     }
@@ -501,9 +576,11 @@ bool typeck_expr(Parser p, UCLExpression *_Nonnull expr) {
                     return true;
 
                 [[clang::unlikely]] default: {
-                    fputs("Error: can't index ", stderr);
-                    write_type_err(index.array->type);
-                    fputs(".\n", stderr);
+                    char8_t *ty = ucl_typename(index.array->type);
+                    error_at_span(
+                        p->scanner, expr->span, u8"can't index %s", ty
+                    );
+                    free(ty);
                     return false;
                 }
             }
@@ -513,12 +590,14 @@ bool typeck_expr(Parser p, UCLExpression *_Nonnull expr) {
     }
 }
 
-static bool typeck_cond(const UCLExpression *expr) {
+static bool typeck_cond(Parser p, const UCLExpression *expr) {
     REQUIRE(expr->type != NULL);
     if (!(is_numeric(expr->type) || expr->type->tag == TYPE_POINTER)) {
-        fputs("Error: type ", stderr);
-        write_type_err(expr->type);
-        fputs(" is not a valid conditional.\n", stderr);
+        char8_t *ty = ucl_typename(expr->type);
+        error_at_span(
+            p->scanner, expr->span, u8"type %s is not a valid conditional", ty
+        );
+        free(ty);
         return false;
     }
     return true;
@@ -530,34 +609,43 @@ bool typeck_stmt(Parser p, Statement *_Nonnull stmt) {
 
         case STMT_BLOCK: return true;
 
-        case STMT_IF: return typeck_cond(stmt->conditional.cond);
+        case STMT_IF: return typeck_cond(p, stmt->conditional.cond);
 
-        case STMT_WHILE: return typeck_cond(stmt->while_loop.cond);
+        case STMT_WHILE: return typeck_cond(p, stmt->while_loop.cond);
         // currently type checked within parser to properly infer variable type
         case STMT_FOREACH: return true;
         case STMT_RETURN: {
             if (p->current_return_type) {
                 if (!stmt->return_value) {
-                    fputs(
-                        "Error: empty return statement - should return a ",
-                        stderr
+                    char8_t *typename = ucl_typename(p->current_return_type);
+                    error_at_span(
+                        p->scanner,
+                        stmt->span,
+                        u8"empty return statement - should return a %s",
+                        typename
                     );
-                    write_type_err(p->current_return_type);
-                    fputs(".\n", stderr);
+                    free(typename);
                     return false;
                 } else if (stmt->return_value->type != p->current_return_type) {
-                    fputs("Error: returning a ", stderr);
-                    write_type_err(stmt->return_value->type);
-                    fputs(" where a ", stderr);
-                    write_type_err(p->current_return_type);
-                    fputs(" is required.\n", stderr);
+                    char8_t *returned = ucl_typename(stmt->return_value->type);
+                    ;
+                    char8_t *required = ucl_typename(p->current_return_type);
+                    error_at_span(
+                        p->scanner,
+                        stmt->span,
+                        u8"Error: returning a %s where a %s is required.\n",
+                        returned,
+                        required
+                    );
+                    free(returned);
+                    free(required);
                     return false;
                 }
             } else if (stmt->return_value) {
-                fputs(
-                    "Error: returning a value from a function that returns no "
-                    "value.\n",
-                    stderr
+                error_at_span(
+                    p->scanner,
+                    stmt->span,
+                    u8"returning a value from a function that returns no value"
                 );
                 return false;
             }

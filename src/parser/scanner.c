@@ -50,13 +50,12 @@ Scanner start_scanner(
     return s;
 }
 
-[[gnu::cold, gnu::format(__printf__, 4, 5)]]
-void error_at_span(
-    USE Scanner s, size_t line, AstSpan span, const char8_t *fmt, ...
-) {
+[[gnu::cold, gnu::format(__printf__, 3, 4)]]
+void error_at_span(USE Scanner s, AstSpan span, const char8_t *fmt, ...) {
     REQUIRE(span.start < span.end);
     va_list fmt_args;
     va_start(fmt_args, fmt);
+    size_t line = span.line;
 
     ucl_verror(
         line, s->source, s->source_size, span.start, span.end, fmt, fmt_args

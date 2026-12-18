@@ -45,10 +45,9 @@ struct parser {
     bool had_error;
 };
 
-[[gnu::cold, gnu::format(__printf__, 4, 5)]]
+[[gnu::cold, gnu::format(__printf__, 3, 4)]]
 void error_at_span(
     [[clang::use_handle("scanner")]] const Scanner s,
-    size_t line,
     AstSpan span,
     const char8_t *_Nonnull fmt,
     ...
