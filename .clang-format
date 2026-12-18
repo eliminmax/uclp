@@ -51,4 +51,6 @@ PointerAlignment: Right
 RemoveEmptyLinesInUnwrappedLines: true
 SeparateDefinitionBlocks: Always
 SpacesBeforeTrailingComments: 1
+StatementMacros:
+  - APPEND_FUNC
 TabWidth: 4
