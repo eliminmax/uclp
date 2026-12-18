@@ -279,10 +279,14 @@ static Token current(USE Parser p) {
 
 static AstSpan current_span(USE Parser p) {
     REQUIRE(p->head > 0);
-    String lexeme = current(p).lexeme;
+    Token current_tok = current(p);
+
+    String lexeme = current_tok.lexeme;
+
     return (AstSpan){
         .start = lexeme.text,
         .end = lexeme.text + lexeme.len,
+        .line = current_tok.line,
     };
 }
 
@@ -454,6 +458,7 @@ static UCLExpression *_Nullable subexpr(USE Parser, enum expr_prec);
 
 static UCLExpression *_Nullable array(USE Parser p) {
     const char8_t *start = p->tokens[p->head - 1].lexeme.text;
+    size_t line = p->tokens[p->head - 1].line;
     if (advance(p).type == TOKEN_R_SQUARE) {
         error_at_token(p, p->head - 1, u8"Empty arrays are not supported");
         return NULL;
@@ -487,6 +492,7 @@ static UCLExpression *_Nullable array(USE Parser p) {
 
     expr->array = PTR;
     expr->type = NULL;
+    expr->span.line = line;
     expr->span.start = start;
     expr->span.end = start + p->tokens[p->head - 1].lexeme.len;
     return expr;
@@ -529,8 +535,7 @@ static ucl_i8 parse_char(const char8_t *_Nonnull *const _Nonnull chr) {
 static UCLExpression *_Nonnull literal(USE Parser p) {
     UCLExpression *expr = alloc_expr(p);
     expr->tag = XPR_LITERAL;
-    expr->span.start = p->tokens[p->head - 1].lexeme.text;
-    expr->span.end = expr->span.start + p->tokens[p->head - 1].lexeme.len;
+    expr->span = current_span(p);
     TokenType ty;
     switch (ty = current(p).type) {
         case TOKEN_CHAR: {
@@ -581,6 +586,7 @@ static UCLExpression *_Nonnull literal(USE Parser p) {
 
 static UCLExpression *_Nullable grouping(USE Parser p) {
     const char8_t *start = current(p).lexeme.text;
+    size_t line = current(p).line;
     advance(p);
     UCLExpression *grouped = expression(p);
     if (!grouped) return NULL;
@@ -592,6 +598,7 @@ static UCLExpression *_Nullable grouping(USE Parser p) {
     UCLExpression *expr = alloc_expr(p);
     expr->tag = XPR_GROUP;
     expr->grouped = grouped;
+    expr->span.line = line;
     expr->span.start = start;
     expr->span.end = peek(p).lexeme.text;
     return expr;
@@ -614,6 +621,7 @@ static UCLExpression *_Nullable ident(USE Parser p) {
         return NULL;
     }
 
+    expr->span.line = current(p).line;
     expr->span.start = current(p).lexeme.text;
     expr->span.end = peek(p).lexeme.text;
     return expr;
@@ -659,7 +667,7 @@ static UCLExpression *_Nullable index_(
     new_expr->tag = XPR_INDEX;
     new_expr->index.array = e;
     if (!(new_expr->index.index = expression(p))) return NULL;
-    new_expr->span.start = e->span.start;
+    new_expr->span = e->span;
     if (!consume(p, TOKEN_R_SQUARE, u8"expect ']' after array index.")) {
         return NULL;
     }
@@ -699,7 +707,7 @@ static UCLExpression *_Nullable call(USE Parser p, UCLExpression *_Nonnull e) {
         new_expr->func_call->args = NULL;
     }
 
-    new_expr->span.start = e->span.start;
+    new_expr->span = e->span;
     new_expr->span.end = current_span(p).end;
     e = new_expr;
 
@@ -722,7 +730,7 @@ static UCLExpression *_Nullable binary(
 
     new_expr->binary.lhs = e;
     new_expr->binary.rhs = rhs;
-    new_expr->span.start = e->span.start;
+    new_expr->span = e->span;
     new_expr->span.end = rhs->span.end;
     return new_expr;
 }
@@ -737,7 +745,7 @@ static UCLExpression *_Nullable assign(
     new_expr->assign.place = e;
     UCLExpression *_Nonnull value = new_expr->assign.value = expression(p);
     if (value == NULL) return NULL;
-    new_expr->span.start = e->span.start;
+    new_expr->span = e->span;
     new_expr->span.end = value->span.end;
 
     return new_expr;
@@ -1093,7 +1101,7 @@ static Statement expr_stmt(USE Parser p) {
             .span = expr->span,
         };
     } else {
-        stmt = (Statement){.tag = STMT_UNPARSABLE};
+        stmt = (Statement){.tag = STMT_UNPARSABLE, .span = current_span(p)};
     }
     if (!consume(
             p, TOKEN_SEMICOLON, u8"Expect ';' after expression statement"
@@ -1105,8 +1113,9 @@ static Statement expr_stmt(USE Parser p) {
 }
 
 static Statement while_stmt(USE Parser p, String *_Nullable label) {
-    const char8_t *start =
-        p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
+    Token start_tok = p->tokens[label ? p->head - 3 : p->head - 1];
+    const char8_t *start = start_tok.lexeme.text;
+    size_t line = start_tok.line;
     if (!consume(p, TOKEN_L_PAREN, u8"Expect '(' before loop condition"))
         goto err;
     UCLExpression *cond = expression(p);
@@ -1118,6 +1127,9 @@ static Statement while_stmt(USE Parser p, String *_Nullable label) {
     *body = get_statement(p);
     if (body->tag == STMT_UNPARSABLE) goto err;
 
+    AstSpan span = current_span(p);
+    span.line = line;
+    span.start = start;
     return (Statement){
         .tag = STMT_WHILE,
         .while_loop =
@@ -1126,19 +1138,20 @@ static Statement while_stmt(USE Parser p, String *_Nullable label) {
                 .cond = cond,
                 .body = body,
             },
-        .span = {.start = start, .end = current_span(p).end}
+        .span = span,
     };
 
 err:
     return (Statement){
         .tag = STMT_UNPARSABLE,
-        .span = {.start = start, .end = current_span(p).end}
+        .span = {.start = start, .end = current_span(p).end, .line = line}
     };
 }
 
 static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
-    const char8_t *start =
-        p->tokens[label ? p->head - 3 : p->head - 1].lexeme.text;
+    Token start_tok = p->tokens[label ? p->head - 3 : p->head - 1];
+    const char8_t *start = start_tok.lexeme.text;
+    size_t line = start_tok.line;
     if (!consume(p, TOKEN_L_PAREN, u8"Expect '(' before loop ")) goto err;
     String iter_var = current(p).lexeme;
     if (!consume(p, TOKEN_IDENT, u8"Expect iteration name")) goto err;
@@ -1175,7 +1188,7 @@ static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
 
     return (Statement){
         .tag = STMT_FOREACH,
-        .span = {.start = start, .end = current_span(p).end},
+        .span = {.start = start, .end = current_span(p).end, .line = line},
         .foreach_loop = {
             .label = label,
             .iter_var = iter_var,
@@ -1187,13 +1200,13 @@ static Statement foreach_stmt(USE Parser p, String *_Nullable label) {
 err:
     return (Statement){
         .tag = STMT_UNPARSABLE,
-        .span = {.start = start, .end = current_span(p).end},
+        .span = {.start = start, .end = current_span(p).end, .line = line},
     };
 }
 
 static Statement func_decl_stmt(USE Parser p) {
     static thread_local struct function_arg ARG_BUF[256];
-    const char8_t *start = current(p).lexeme.text;
+    AstSpan span = current_span(p);
     if (!consume(p, TOKEN_IDENT, u8"Expect function name in declaration"))
         [[clang::unlikely]] {
         goto err;
@@ -1269,16 +1282,18 @@ static Statement func_decl_stmt(USE Parser p) {
         goto err;
     }
 
+    span.end = current_span(p).end;
     return (Statement){
         .tag = STMT_FUN_DEC,
         .fun_dec = decl,
-        .span = {.start = start, .end = current_span(p).end},
+        .span = span,
     };
 
 err:
+    span.end = current_span(p).end;
     return (Statement){
         .tag = STMT_UNPARSABLE,
-        .span = {.start = start, .end = current_span(p).end},
+        .span = span,
     };
 }
 
@@ -1337,6 +1352,7 @@ Statement get_statement(USE Parser p) {
                 }
             }
             s.tag = STMT_RETURN;
+            s.span.line = p->tokens[next - 1].line;
             s.span.start = p->tokens[next - 1].lexeme.text;
             s.span.end = current_span(p).end;
             break;
