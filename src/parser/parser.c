@@ -27,6 +27,7 @@
 #include "sized_string.h"
 #include "string_manager.h"
 #include "table.h"
+#include "todo.h"
 #include "token.h"
 #include "typeck.h"
 
@@ -751,6 +752,14 @@ static UCLExpression *_Nullable assign(
     return new_expr;
 }
 
+static UCLExpression *_Nullable syscall_(USE Parser p) {
+    if (!consume(p, TOKEN_DOT, u8"Expect '.' after 'sys'"))
+        [[clang::unlikely]] {
+        return NULL;
+    }
+    TODO();
+}
+
 // clang-format off
 
 // Pratt parsing rule table
@@ -815,6 +824,7 @@ static const ParseRule XPR_RULES[TOKEN_EOF + 1] = {
     [TOKEN_OPAQUE_16]           = {literal,     NULL,      XPREC_NONE},
     [TOKEN_OPAQUE_32]           = {literal,     NULL,      XPREC_NONE},
     [TOKEN_OPAQUE_64]           = {literal,     NULL,      XPREC_NONE},
+    [TOKEN_SYS]                 = {syscall_,    NULL,      XPREC_NONE},
     [TOKEN_WHILE]               = {literal,     NULL,      XPREC_NONE},
     [TOKEN_STR]                 = {literal,     NULL,      XPREC_NONE},
     [TOKEN_CHAR]                = {literal,     NULL,      XPREC_NONE},
