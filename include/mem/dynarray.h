@@ -20,6 +20,7 @@
     }
 
 typedef DYN_ARRAY_OF(char8_t) Utf8Buffer;
+typedef DYN_ARRAY_OF(uint8_t) ByteBuffer;
 
 inline size_t new_capacity(size_t old_cap) {
     return old_cap >= 8 ? old_cap * 2 : 8;
@@ -53,5 +54,6 @@ inline size_t new_capacity(size_t old_cap) {
 #endif
 
 APPEND_FUNC(append_chars, char8_t, Utf8Buffer)
+APPEND_FUNC(append_bytes, uint8_t, ByteBuffer)
 
 #endif /* UCLP_MEM_DYNARRAY_H */
