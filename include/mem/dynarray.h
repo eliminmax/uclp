@@ -10,7 +10,7 @@
 #include <string.h>
 #include <uchar.h>
 
-#include "mem/checked.h" // IWYU pragma: keep
+#include "checked.h" // IWYU pragma: keep
 
 #define DYN_ARRAY_OF(TYPE) \
     struct { \
