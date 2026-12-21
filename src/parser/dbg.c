@@ -151,6 +151,17 @@ static void dbg_expr_inner(
             FIXED(")");
             break;
         }
+        case XPR_SYS: {
+            FIXED("<dummy syscall interface>");
+        }
+        case XPR_GET: {
+            FIXED("Get(\n");
+            dbg_expr_inner(p, expr->index.array, buf, indent + 1);
+            FIXED(",\n");
+            dbg_expr_inner(p, expr->index.index, buf, indent + 1);
+            write_indent(buf, indent);
+            FIXED(")");
+        }
     }
 }
 
@@ -400,7 +411,6 @@ static void dbg_stmt_inner(
         case STMT_FUN_DEC: dbg_func(p, stmt->fun_dec, buf, indent); break;
         case STMT_EXTERN_VAR: TODO();
         case STMT_EXTERN_FUN: TODO();
-        case STMT_SYSCALL: TODO();
         case STMT_END: UNREACHABLE("explicitly handled already");
     }
 }

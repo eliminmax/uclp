@@ -587,6 +587,15 @@ bool typeck_expr(Parser p, UCLExpression *_Nonnull expr) {
 
             expr->type = index.array->type->array.member_type;
             return true;
+        case XPR_SYS: return true;
+        case XPR_GET: {
+
+            if (expr->get.obj->tag != XPR_SYS) [[clang::unlikely]] {
+                error_at_span(p->scanner, expr->span, u8"can't get anything other than syscalls");
+                return false;
+            }
+            TODO();
+        }
     }
 }
 
@@ -657,7 +666,6 @@ bool typeck_stmt(Parser p, Statement *_Nonnull stmt) {
         case STMT_FUN_DEC: return true;
         case STMT_EXTERN_VAR: TODO();
         case STMT_EXTERN_FUN: TODO();
-        case STMT_SYSCALL: TODO();
         case STMT_END: return true;
     }
 }

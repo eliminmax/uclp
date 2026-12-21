@@ -757,6 +757,10 @@ static UCLExpression *_Nullable syscall_(USE Parser p) {
         [[clang::unlikely]] {
         return NULL;
     }
+    if (!consume(p, TOKEN_IDENT, u8"Expect syscall name"))
+        [[clang::unlikely]] {
+        return NULL;
+    }
     TODO();
 }
 

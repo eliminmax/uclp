@@ -31,11 +31,15 @@ typedef struct expression {
         XPR_UNARY,
         XPR_BINARY,
         XPR_FUNC_CALL,
+        // Temporary hack: parse TOKEN_SYS to this special value that can be
+        // used to make syscalls until I get a more sensible approach implemented
+        XPR_SYS,
         XPR_GROUP,
         XPR_TYPECAST,
         XPR_ARRAY,
         XPR_ASSIGN,
         XPR_INDEX,
+        XPR_GET,
     );
 
     union {
@@ -69,6 +73,10 @@ typedef struct expression {
             struct expression *_Nonnull array;
             struct expression *_Nonnull index;
         } index;
+        struct get_expression {
+            struct expression *_Nonnull obj;
+            String *_Nonnull ident;
+        } get;
         struct expression *_Nonnull grouped;
 
         struct literal_expression {
@@ -116,7 +124,6 @@ typedef struct statement {
         STMT_FUN_DEC,
         STMT_EXTERN_VAR,
         STMT_EXTERN_FUN,
-        STMT_SYSCALL,
         STMT_END,
     );
 
