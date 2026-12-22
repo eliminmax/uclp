@@ -78,7 +78,9 @@ static UCLType *_Nonnull sys_open_type(Parser p) {
     t = group_alloc(p->ag, sizeof(UCLType), alignof(UCLType));
     t->tag = TYPE_FUNCTION;
     t->func = group_alloc(
-        p->ag, sizeof(*t->func) + sizeof(UCLType[3]), alignof(*t->func)
+        p->ag,
+        sizeof(*t->func) + sizeof(UCLType[3]),
+        alignof(struct ucl_functype)
     );
     t->func->nargs = 3;
     t->func->arg_types[0] = t_chrptr;
@@ -101,7 +103,7 @@ static UCLType *_Nonnull sys_close_type(Parser p) {
     t = group_alloc(p->ag, sizeof(UCLType), alignof(UCLType));
     t->tag = TYPE_FUNCTION;
     t->func = group_alloc(
-        p->ag, sizeof(*t->func) + sizeof(UCLType), alignof(*t->func)
+        p->ag, sizeof(*t->func) + sizeof(UCLType), alignof(struct ucl_functype)
     );
     t->func->nargs = 1;
     t->func->arg_types[0] = t_i32;
@@ -124,7 +126,9 @@ static UCLType *_Nonnull sys_read_write_type(Parser p) {
     t = group_alloc(p->ag, sizeof(UCLType), alignof(UCLType));
     t->tag = TYPE_FUNCTION;
     t->func = group_alloc(
-        p->ag, sizeof(*t->func) + sizeof(UCLType[3]), alignof(*t->func)
+        p->ag,
+        sizeof(*t->func) + sizeof(UCLType[3]),
+        alignof(struct ucl_functype)
     );
 
     t->func->nargs = 3;
