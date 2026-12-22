@@ -156,9 +156,11 @@ static void dbg_expr_inner(
         }
         case XPR_GET: {
             FIXED("Get(\n");
-            dbg_expr_inner(p, expr->index.array, buf, indent + 1);
+            dbg_expr_inner(p, expr->get.obj, buf, indent + 1);
             FIXED(",\n");
-            dbg_expr_inner(p, expr->index.index, buf, indent + 1);
+            write_indent(buf, indent + 1);
+            append_chars(buf, expr->get.ident->len, expr->get.ident->text);
+            FIXED("\n");
             write_indent(buf, indent);
             FIXED(")");
         }
