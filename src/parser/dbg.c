@@ -153,6 +153,7 @@ static void dbg_expr_inner(
         }
         case XPR_SYS: {
             FIXED("<dummy syscall interface>");
+            break;
         }
         case XPR_GET: {
             FIXED("Get(\n");
@@ -163,6 +164,7 @@ static void dbg_expr_inner(
             FIXED("\n");
             write_indent(buf, indent);
             FIXED(")");
+            break;
         }
     }
 }

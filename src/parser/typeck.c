@@ -665,7 +665,16 @@ bool typeck_expr(Parser p, UCLExpression *_Nonnull expr) {
 
             expr->type = index.array->type->array.member_type;
             return true;
-        case XPR_SYS: return true;
+        case XPR_SYS: {
+            UCLType *t = ht_lookup(p->types, (String){1, u8"\""});
+            if (!t) {
+                t = group_alloc(p->ag, sizeof(*t), alignof(*t));
+                t->tag = TYPE_UNINHABITED;
+                ht_set(p->types, (String){1, u8"\""}, t);
+            }
+            expr->type = t;
+            return true;
+        }
         case XPR_GET: {
             if (expr->get.obj->tag != XPR_SYS) [[clang::unlikely]] {
                 error_at_span(

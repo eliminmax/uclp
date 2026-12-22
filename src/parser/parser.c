@@ -350,6 +350,7 @@ static UCLType *read_type(USE Parser p) {
         type = cached;
     } else {
         group_claim(p->ag, type);
+        new_alloc = false;
     }
 
     Token tok;
@@ -426,9 +427,9 @@ static UCLType *read_type(USE Parser p) {
         free(name_buf.mem);
         type = cached;
     } else {
-        ht_set(p->types, as_string(name_buf), type);
-        group_claim(p->ag, type);
+        if (new_alloc) group_claim(p->ag, type);
         group_claim(p->ag, name_buf.mem);
+        ht_set(p->types, as_string(name_buf), type);
     }
 
     return type;
@@ -757,6 +758,7 @@ static UCLExpression *_Nullable syscall_(USE Parser p) {
 
     sys->tag = XPR_SYS;
     sys->span = current_span(p);
+    sys->type = NULL;
 
     if (!consume(p, TOKEN_DOT, u8"Expect '.' after 'sys'"))
         [[clang::unlikely]] {
@@ -766,6 +768,8 @@ static UCLExpression *_Nullable syscall_(USE Parser p) {
         [[clang::unlikely]] {
         return NULL;
     }
+    bool b = typeck_expr(p, sys);
+    assert(b);
     UCLExpression *expr = alloc_expr(p);
     expr->tag = XPR_GET;
     expr->span = sys->span;
