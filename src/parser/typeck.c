@@ -110,18 +110,19 @@ void write_type(const UCLType *_Nonnull type, Utf8Buffer *buf) {
     }
 }
 
-UCLType *_Nonnull pointer_to(Parser p, UCLType *_Nonnull type) {
+UCLType *_Nonnull pointer_to(
+    HashTable types, AllocGroup ag, UCLType *_Nonnull type
+) {
     Utf8Buffer b = {};
     append_chars(&b, 1, u8"*");
     write_type(type, &b);
     UCLType *_Nullable t;
-    if ((t = ht_lookup(p->types, as_string(b)))) {
-    } else {
+    if (!(t = ht_lookup(types, as_string(b)))) {
         t = checked_malloc(sizeof(UCLType));
         t->tag = TYPE_POINTER;
         t->pointee_type = type;
-        ht_set(p->types, as_string(b), t);
-        group_claim(p->ag, t);
+        ht_set(types, as_string(b), t);
+        group_claim(ag, t);
     }
     free(b.mem);
     return t;
@@ -188,7 +189,8 @@ static bool typeck_unary(Parser p, UCLExpression *_Nonnull expr) {
             );
 
             [[fallthrough]];
-        case TOKEN_BIT_AND: return expr->type = pointer_to(p, inner_type);
+        case TOKEN_BIT_AND:
+            return expr->type = pointer_to(p->types, p->ag, inner_type);
 
         case TOKEN_LOGICAL_NOT:
             if (!is_numeric(inner_type) && inner_type->tag != TYPE_POINTER)

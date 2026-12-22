@@ -29,7 +29,7 @@ inline bool is_numeric(const UCLType *_Nonnull type) {
         case TYPE_I64: return true;
     }
 }
-
+UCLType *_Nonnull pointer_to(HashTable types, AllocGroup, UCLType *_Nonnull);
 UCLType *_Nonnull array_of(Parser, size_t len, UCLType *_Nonnull mem_type);
 
 bool typeck_expr(Parser, UCLExpression *_Nonnull);
