@@ -873,7 +873,7 @@ static UCLExpression *_Nullable subexpr(USE Parser p, enum expr_prec prec) {
     UCLExpression *a = pref(p);
     if (!(a)) return NULL;
     if (!typeck_expr(p, a)) {
-        error_at_token(p, p->head, u8"Type error");
+        error_at_token(p, p->head - 1, u8"Type error");
         return NULL;
     }
 
