@@ -157,7 +157,7 @@ void write_type(const UCLType *_Nonnull type, Utf8Buffer *buf) {
         case TYPE_I8: append_chars(buf, 2, u8"i8"); break;
         case TYPE_I16: append_chars(buf, 3, u8"i16"); break;
         case TYPE_I32: append_chars(buf, 3, u8"i32"); break;
-        case TYPE_I64: append_chars(buf, 3, u8"i63"); break;
+        case TYPE_I64: append_chars(buf, 3, u8"i64"); break;
         case TYPE_ARRAY: {
             write_type(type->array.member_type, buf);
             char numbuf[MAX_SIZE_DIGITS + 3];
