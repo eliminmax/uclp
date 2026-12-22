@@ -50,7 +50,7 @@ void ht_clear(struct hash_table *table, HTEntryCleanupFn callback) {
     for (size_t i = 0; i < table->capacity; ++i) {
         if (table->entries[i].status) {
             if (callback) callback(table->entries[i].data);
-            table->entries[i].status = false;
+            table->entries[i].status = HT_ENTRY_EMPTY;
         }
     }
     table->count = 0;
@@ -84,7 +84,7 @@ static void ht_extend_cap(struct hash_table *_Nonnull table) {
     struct ht_entry *old_alloc = table->entries;
 
     for (size_t i = 0; i < table->capacity; ++i) {
-        if (old_alloc[i].status) {
+        if (old_alloc[i].status == HT_ENTRY_OCCUPIED) {
             size_t index = hash_string(old_alloc[i].id) % new_cap;
             while (new_alloc[index].status) {
                 index++;
