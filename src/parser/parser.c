@@ -753,6 +753,11 @@ static UCLExpression *_Nullable assign(
 }
 
 static UCLExpression *_Nullable syscall_(USE Parser p) {
+    UCLExpression *sys = alloc_expr(p);
+
+    sys->tag = XPR_SYS;
+    sys->span = current_span(p);
+
     if (!consume(p, TOKEN_DOT, u8"Expect '.' after 'sys'"))
         [[clang::unlikely]] {
         return NULL;
@@ -761,7 +766,13 @@ static UCLExpression *_Nullable syscall_(USE Parser p) {
         [[clang::unlikely]] {
         return NULL;
     }
-    TODO();
+    UCLExpression *expr = alloc_expr(p);
+    expr->tag = XPR_GET;
+    expr->span = sys->span;
+    expr->span.end = current_span(p).end;
+    expr->get.obj = sys;
+    expr->get.ident = intern(p->idents, current(p).lexeme);
+    return expr;
 }
 
 // clang-format off

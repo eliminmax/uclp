@@ -61,6 +61,81 @@ size_t ucl_sizeof(UCLType *_Nonnull type) {
 [[gnu::malloc,
   nodiscard]] static char8_t *_Nonnull ucl_typename(const UCLType *_Nonnull t);
 
+static UCLType *_Nonnull sys_open_type(Parser p) {
+    const String TYPE = {22, u8"func(*i8,i32,i16)->i64"};
+    UCLType *t = ht_lookup(p->types, TYPE);
+    if (t) return t;
+    UCLType *t_i8 = ht_lookup(p->types, (String){2, u8"i8"});
+    assert(t_i8 != NULL);
+    UCLType *t_i16 = ht_lookup(p->types, (String){3, u8"i16"});
+    assert(t_i16 != NULL);
+    UCLType *t_i32 = ht_lookup(p->types, (String){3, u8"i32"});
+    assert(t_i32 != NULL);
+    UCLType *t_i64 = ht_lookup(p->types, (String){3, u8"i64"});
+    assert(t_i64 != NULL);
+    UCLType *t_chrptr = pointer_to(p->types, p->ag, t_i8);
+    assert(t_chrptr != NULL);
+    t = group_alloc(p->ag, sizeof(UCLType), alignof(UCLType));
+    t->tag = TYPE_FUNCTION;
+    t->func = group_alloc(
+        p->ag, sizeof(*t->func) + sizeof(UCLType[3]), alignof(*t->func)
+    );
+    t->func->nargs = 3;
+    t->func->arg_types[0] = t_chrptr;
+    t->func->arg_types[1] = t_i32;
+    t->func->arg_types[2] = t_i16;
+    t->func->return_type = t_i64;
+    ht_set(p->types, TYPE, t);
+    assert(ht_lookup(p->types, TYPE));
+    return t;
+}
+
+static UCLType *_Nonnull sys_close_type(Parser p) {
+    const String TYPE = {14, u8"func(i32)->i64"};
+    UCLType *t = ht_lookup(p->types, TYPE);
+    if (t) return t;
+    UCLType *t_i32 = ht_lookup(p->types, (String){3, u8"i32"});
+    assert(t_i32 != NULL);
+    UCLType *t_i64 = ht_lookup(p->types, (String){3, u8"i64"});
+    assert(t_i64 != NULL);
+    t = group_alloc(p->ag, sizeof(UCLType), alignof(UCLType));
+    t->tag = TYPE_FUNCTION;
+    t->func = group_alloc(
+        p->ag, sizeof(*t->func) + sizeof(UCLType), alignof(*t->func)
+    );
+    t->func->nargs = 1;
+    t->func->arg_types[0] = t_i32;
+    t->func->return_type = t_i64;
+    ht_set(p->types, TYPE, t);
+    assert(ht_lookup(p->types, TYPE));
+    return t;
+}
+
+static UCLType *_Nonnull sys_read_write_type(Parser p) {
+    const String TYPE = {22, u8"func(i32,*i8,i64)->i64"};
+    UCLType *t = ht_lookup(p->types, TYPE);
+    if (t) return t;
+
+    UCLType *t_i32 = ht_lookup(p->types, (String){3, u8"i32"});
+    assert(t_i32 != NULL);
+    UCLType *t_i64 = ht_lookup(p->types, (String){3, u8"i64"});
+    assert(t_i64 != NULL);
+
+    t = group_alloc(p->ag, sizeof(UCLType), alignof(UCLType));
+    t->tag = TYPE_FUNCTION;
+    t->func = group_alloc(
+        p->ag, sizeof(*t->func) + sizeof(UCLType[3]), alignof(*t->func)
+    );
+
+    t->func->nargs = 3;
+    t->func->arg_types[0] = t_i32;
+    t->func->return_type = t_i64;
+
+    ht_set(p->types, TYPE, t);
+    assert(ht_lookup(p->types, TYPE));
+    return t;
+}
+
 void write_type(const UCLType *_Nonnull type, Utf8Buffer *buf) {
     switch (type->tag) {
         case TYPE_POINTER:
@@ -592,12 +667,37 @@ bool typeck_expr(Parser p, UCLExpression *_Nonnull expr) {
             return true;
         case XPR_SYS: return true;
         case XPR_GET: {
-
             if (expr->get.obj->tag != XPR_SYS) [[clang::unlikely]] {
-                error_at_span(p->scanner, expr->span, u8"can't get anything other than syscalls");
+                error_at_span(
+                    p->scanner,
+                    expr->span,
+                    u8"can't get anything other than syscalls"
+                );
                 return false;
             }
-            TODO();
+            String *ident = expr->get.ident;
+            switch (ident->len) {
+                case 4: {
+                    if (memcmp(ident->text, u8"read", 4) == 0) {
+                        expr->type = sys_read_write_type(p);
+                        return true;
+                    } else if (memcmp(ident->text, u8"open", 4) == 0) {
+                        expr->type = sys_open_type(p);
+                        return true;
+                    }
+                }
+                case 5:
+                    if (memcmp(ident->text, u8"write", 5) == 0) {
+                        expr->type = sys_read_write_type(p);
+                        return true;
+                    } else if (memcmp(ident->text, u8"close", 5) == 0) {
+                        expr->type = sys_close_type(p);
+                        return true;
+                    }
+            }
+            [[clang::unlikely]];
+            error_at_span(p->scanner, expr->span, u8"unsupported syscall");
+            return false;
         }
     }
 }
