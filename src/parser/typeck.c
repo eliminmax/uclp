@@ -150,8 +150,9 @@ UCLType *_Nonnull array_of(Parser p, size_t len, UCLType *_Nonnull mem_type) {
     return type;
 }
 
-[[gnu::cold,
-  nodiscard]] static char8_t *_Nonnull ucl_typename(const UCLType *_Nonnull t) {
+[[gnu::cold]] [[nodiscard]] static char8_t *_Nonnull ucl_typename(
+    const UCLType *_Nonnull t
+) {
     Utf8Buffer buf = (Utf8Buffer){};
     write_type(t, &buf);
     append_chars(&buf, 1, u8"");
