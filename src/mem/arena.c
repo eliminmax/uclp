@@ -77,6 +77,7 @@ static void *_Nonnull group_alloc_small(
 void group_claim(
     AllocGroup ag [[clang::use_handle("alloc_group")]], void *_Nonnull ptr
 ) {
+    assert(ag->last_large == NULL || ag->last_large->ptr != ptr);
     struct large_alloc *a = group_alloc_small(
         ag, sizeof(struct large_alloc), alignof(struct large_alloc)
     );
